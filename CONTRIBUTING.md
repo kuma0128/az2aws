@@ -344,7 +344,7 @@ tests also use this bundle.
 
 `pnpm-workspace.yaml` enables `trustPolicy: no-downgrade`. The one exception is
 `chromium-bidi@157.0.8090-0`: the project moved from GitHub to Chromium publishing,
-the official Puppeteer 25.16.0 release depends on it, and its npmjs.org and mirror
+the official Puppeteer 25.19.0 release depends on it, and its npmjs.org and mirror
 tarball SHA-512 digests were compared. The release lacks the trusted-publisher
 evidence carried by earlier releases. Do not widen this exception automatically.
 
