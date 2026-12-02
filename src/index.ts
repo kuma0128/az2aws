@@ -40,12 +40,11 @@ program
   )
   .option(
     "--prompt",
-    "Prompt for login choices instead of automatically using configured defaults",
-    false,
+    "Choose login settings interactively, including the session duration",
   )
   .option(
     "--no-prompt",
-    "Use configured defaults for login choices (default); ask for missing credentials or MFA",
+    "Use login defaults and exit if sign-in needs human input",
   )
   .option(
     "--enable-chrome-network-service",
@@ -79,7 +78,13 @@ const profileName =
   "default";
 const mode = (options.mode as string | undefined) || "cli";
 const disableSandbox = !options.sandbox;
-const noPrompt = !options.prompt;
+const hasTerminal = process.stdin.isTTY && process.stdout.isTTY;
+const promptMode =
+  !hasTerminal || options.prompt === false
+    ? "no-prompt"
+    : options.prompt
+      ? "prompt"
+      : "auto";
 const enableChromeNetworkService = !!options.enableChromeNetworkService;
 const awsNoVerifySsl = !options.verifySsl;
 const enableChromeSeamlessSso = !!options.enableChromeSeamlessSso;
@@ -108,7 +113,7 @@ async function runAsync(): Promise<void> {
       await login.loginAll(
         mode,
         disableSandbox,
-        noPrompt,
+        promptMode,
         enableChromeNetworkService,
         awsNoVerifySsl,
         enableChromeSeamlessSso,
@@ -124,7 +129,7 @@ async function runAsync(): Promise<void> {
         profileName,
         mode,
         disableSandbox,
-        noPrompt,
+        promptMode,
         enableChromeNetworkService,
         awsNoVerifySsl,
         enableChromeSeamlessSso,

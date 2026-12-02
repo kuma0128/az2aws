@@ -175,8 +175,8 @@ then remove the old package with `sudo snap remove az2aws`.
 | `--configure (-c)`                | Configure the profile                                    |
 | `--mode (-m) <mode>`              | `cli` (default), `gui`, or `debug`                       |
 | `--no-sandbox`                    | Disable Puppeteer sandbox (needed on Linux)              |
-| `--no-prompt`                     | Use configured login defaults (default behavior)         |
-| `--prompt`                        | Prompt for login choices instead of using defaults       |
+| `--no-prompt`                     | Use defaults and exit when sign-in requires human input  |
+| `--prompt`                        | Choose login settings and session duration interactively |
 | `--enable-chrome-network-service` | Enable Network Service (for 3XX redirects)               |
 | `--no-verify-ssl`                 | Disable AWS SSL verification                             |
 | `--enable-chrome-seamless-sso`    | Enable Microsoft Entra Seamless SSO                      |
@@ -188,17 +188,21 @@ then remove the old package with `sudo snap remove az2aws`.
 
 ## Usage
 
-Login uses configured defaults automatically, as if `--no-prompt` were passed.
-Use `az2aws --prompt` to restore interactive login choices. `--no-prompt` remains
-accepted for existing scripts; if both flags are supplied, the last one wins.
-Profile configuration (`--configure`) remains interactive.
+Run `az2aws --profile dev` in a terminal to use your saved sign-in session and
+profile settings. If Entra needs a password, MFA, or a choice between work and
+personal accounts, az2aws asks at that step. It selects the configured AWS role
+or the only available role. If several roles are available and no default is
+set, it asks you to choose. The session uses the configured duration or one hour.
 
-This is not a fully non-interactive mode: missing usernames/passwords and MFA
-can still require input. If Microsoft offers both personal and work accounts,
-the work account is selected automatically. For multiple AWS roles, configure
-`azure_default_role_arn` or run with `--prompt`; az2aws never picks an arbitrary
-AWS role. Profiles wired to `credential_process` still require a deterministic
-role regardless of `--prompt`.
+Use `--prompt` to choose login settings and the session duration for this run.
+Use `--no-prompt` for unattended jobs. It selects the work account when Microsoft
+offers both account types and exits with an error if sign-in requires your
+input. For manual MFA approval, run the command in a terminal without
+`--no-prompt`. If you supply both flags, the last one applies.
+
+Login also runs unattended when standard input or standard output is not a
+terminal, and whenever AWS invokes `--credential-process`. Profile setup
+(`--configure`) is interactive.
 
 ### Configuration
 
@@ -230,10 +234,8 @@ passwords:
     az2aws
     az2aws --profile foo
 
-After a successful SSO login, az2aws prints the assumed role ARN whenever role
-selection is skipped: with `--no-prompt`, when only one role is available, or
-when the profile is wired to az2aws through `credential_process`. Choosing a role
-interactively does not print an additional role message.
+After a successful SSO login, az2aws prints the assumed role ARN when it
+automatically selects the role.
 For example, the command above adds this line when profile
 `foo` assumes the `ReadOnly` role in account `123456789012`:
 
@@ -258,9 +260,12 @@ automatically (default: yes). It writes this line for you:
     [profile myprofile]
     credential_process = az2aws --profile=myprofile --credential-process
 
-After wiring, run `az2aws --profile=myprofile` once to sign in. From then on,
-every `aws` command refreshes credentials on its own — no more manual `az2aws`
-runs (az2aws must be on `PATH` for the AWS CLI to invoke it).
+After wiring, run `az2aws --profile=myprofile` in a terminal to sign in. If you
+have several roles and no default ARN, choose a role and confirm that az2aws
+may save it as the profile default for future refreshes. Subsequent sign-ins,
+including `--prompt`, use that role. To change it, run
+`az2aws --configure --profile myprofile`. The AWS CLI can then refresh the
+profile by invoking az2aws on your `PATH`.
 
 **Credential caching.** The AWS CLI re-runs credential_process on every
 invocation, so az2aws caches issued credentials in
@@ -286,7 +291,7 @@ username, password, or MFA interaction that cannot be completed automatically,
 it exits with an instruction to run `az2aws --profile=myprofile` interactively
 before retrying the AWS command. This also applies with `--mode gui` or
 `--mode debug`: the browser may be visible, but credential_process still drives
-the flow without prompting. Configure the role and other required defaults first.
+the flow without prompting.
 
 On Windows, npm installations use `az2aws.cmd`; standalone installations use
 the absolute path to the running executable. On POSIX systems, profile names
@@ -344,11 +349,9 @@ You can set login defaults via environment variables:
 Environment aliases override values in the config file, including canonical
 keys. When both names are provided in the environment, the canonical name wins.
 
-With the default `--no-prompt` behavior and multiple available roles, you must set
-`AZURE_DEFAULT_ROLE_ARN` (or configure `azure_default_role_arn`) so the CLI can
-select a role without prompting. Whenever a default role ARN is set,
-non-interactive runs require it to match the SAML response even if only one role
-is returned; az2aws will not silently switch to a different account or role.
+For unattended login with several available roles, set `AZURE_DEFAULT_ROLE_ARN`
+or configure `azure_default_role_arn`. A configured ARN must match a role in the
+SAML response, even if only one role is returned.
 
 To avoid storing passwords in bash history, use a leading space:
 
@@ -395,9 +398,10 @@ Example:
 
 You'll be prompted for username, password, and MFA if required. After login, use AWS CLI/SDKs as usual.
 
-`--mode gui` is fully manual and waits for you to complete the browser flow
-yourself. If you want the browser to stay visible while az2aws still auto-fills
-the login steps, use `--mode debug`.
+In a terminal, `--mode gui` lets you complete the browser flow manually, including
+passkey or certificate selection. Use `--mode debug` to see the browser while
+az2aws drives the login. During unattended login, az2aws drives the browser in
+all modes.
 
 **Tips:**
 
@@ -454,8 +458,8 @@ changed. Try:
 
 Renew all profiles at once:
 
-    az2aws --all-profiles           # Use saved defaults and "Stay logged in"
-    az2aws --all-profiles --prompt  # Prompt for login choices
+    az2aws --all-profiles              # Use defaults and ask when needed
+    az2aws --all-profiles --no-prompt  # Run unattended, including from cron
 
 Credentials are only refreshed if expiring within 11 minutes - safe to run as a cron job.
 

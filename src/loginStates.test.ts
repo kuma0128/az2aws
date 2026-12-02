@@ -61,14 +61,14 @@ describe("loginStates", () => {
     const getUsernameState = () =>
       states.find((s) => s.name === "username input")!;
 
-    it("should use defaultUsername when noPrompt is true and defaultUsername is provided", async () => {
+    it("should use defaultUsername in auto mode and defaultUsername is provided", async () => {
       const mockPage = createMockPage();
       mockPage.$.mockResolvedValue(null); // No error message
 
       await getUsernameState().handler(
         mockPage as never,
         createMockElementHandle() as never,
-        true, // noPrompt
+        "auto", // promptMode
         "default@example.com", // defaultUsername
         undefined,
         false,
@@ -80,7 +80,7 @@ describe("loginStates", () => {
       );
     });
 
-    it("should prompt for username when noPrompt is false", async () => {
+    it("should prompt for username with --prompt", async () => {
       const mockPage = createMockPage();
       mockPage.$.mockResolvedValue(null);
       vi.mocked(inquirer.prompt).mockResolvedValue({
@@ -90,7 +90,7 @@ describe("loginStates", () => {
       await getUsernameState().handler(
         mockPage as never,
         createMockElementHandle() as never,
-        false, // noPrompt
+        "prompt", // promptMode
         "",
         undefined,
         false,
@@ -100,7 +100,7 @@ describe("loginStates", () => {
       expect(mockPage.keyboard.type).toHaveBeenCalledWith("user@example.com");
     });
 
-    it("should prompt for username when noPrompt is true but defaultUsername is empty", async () => {
+    it("should prompt for username in auto mode but defaultUsername is empty", async () => {
       const mockPage = createMockPage();
       mockPage.$.mockResolvedValue(null);
       vi.mocked(inquirer.prompt).mockResolvedValue({
@@ -110,7 +110,7 @@ describe("loginStates", () => {
       await getUsernameState().handler(
         mockPage as never,
         createMockElementHandle() as never,
-        true, // noPrompt
+        "auto", // promptMode
         "", // empty defaultUsername
         undefined,
         false,
@@ -122,7 +122,7 @@ describe("loginStates", () => {
       );
     });
 
-    it("should display error message when present", async () => {
+    it("asks for a corrected username when Entra rejects the configured one", async () => {
       const mockPage = createMockPage();
       const mockError = {};
       mockPage.$.mockResolvedValue(mockError);
@@ -136,13 +136,14 @@ describe("loginStates", () => {
       await getUsernameState().handler(
         mockPage as never,
         createMockElementHandle() as never,
-        false,
-        "",
+        "auto",
+        "rejected@example.com",
         undefined,
         false,
       );
 
       expect(consoleSpy).toHaveBeenCalledWith("Error message");
+      expect(mockPage.keyboard.type).toHaveBeenCalledWith("user@example.com");
       consoleSpy.mockRestore();
     });
 
@@ -160,7 +161,7 @@ describe("loginStates", () => {
       await getUsernameState().handler(
         mockPage as never,
         createMockElementHandle() as never,
-        false,
+        "prompt",
         "",
         undefined,
         false,
@@ -178,7 +179,7 @@ describe("loginStates", () => {
       await getUsernameState().handler(
         mockPage as never,
         createMockElementHandle() as never,
-        true,
+        "auto",
         "test@example.com",
         undefined,
         false,
@@ -216,14 +217,14 @@ describe("loginStates", () => {
     const getPasswordState = () =>
       states.find((s) => s.name === "password input")!;
 
-    it("should use defaultPassword when noPrompt is true and no error", async () => {
+    it("should use defaultPassword in auto mode and no error", async () => {
       const mockPage = createMockPage();
       mockPage.$.mockResolvedValue(null); // No error
 
       await getPasswordState().handler(
         mockPage as never,
         createMockElementHandle() as never,
-        true, // noPrompt
+        "auto", // promptMode
         "",
         "defaultPassword123",
         false,
@@ -245,7 +246,7 @@ describe("loginStates", () => {
       await getPasswordState().handler(
         mockPage as never,
         createMockElementHandle() as never,
-        true, // noPrompt - but error present means we should still prompt
+        "auto", // promptMode - but error present means we should still prompt
         "",
         "defaultPassword",
         false,
@@ -257,7 +258,7 @@ describe("loginStates", () => {
       consoleSpy.mockRestore();
     });
 
-    it("should prompt for password when noPrompt is false", async () => {
+    it("should prompt for password with --prompt", async () => {
       const mockPage = createMockPage();
       mockPage.$.mockResolvedValue(null);
       vi.mocked(inquirer.prompt).mockResolvedValue({
@@ -267,7 +268,7 @@ describe("loginStates", () => {
       await getPasswordState().handler(
         mockPage as never,
         createMockElementHandle() as never,
-        false,
+        "prompt",
         "",
         "",
         false,
@@ -277,7 +278,7 @@ describe("loginStates", () => {
       expect(mockPage.keyboard.type).toHaveBeenCalledWith("userPassword");
     });
 
-    it("should prompt for password when noPrompt is true but defaultPassword is empty", async () => {
+    it("should prompt for password in auto mode but defaultPassword is empty", async () => {
       const mockPage = createMockPage();
       mockPage.$.mockResolvedValue(null);
       vi.mocked(inquirer.prompt).mockResolvedValue({
@@ -287,7 +288,7 @@ describe("loginStates", () => {
       await getPasswordState().handler(
         mockPage as never,
         createMockElementHandle() as never,
-        true, // noPrompt
+        "auto", // promptMode
         "",
         "", // empty defaultPassword
         false,
@@ -328,7 +329,7 @@ describe("loginStates", () => {
       await getPasswordState().handler(
         mockPage as never,
         createMockElementHandle() as never,
-        true,
+        "auto",
         "",
         "testPassword",
         false,
@@ -367,7 +368,7 @@ describe("loginStates", () => {
         .handler(
           mockPage as never,
           createMockElementHandle() as never,
-          false,
+          "prompt",
           "",
           undefined,
           false,
@@ -391,7 +392,7 @@ describe("loginStates", () => {
       await getAccountSelectionState().handler(
         mockPage as never,
         createMockElementHandle() as never,
-        false,
+        "prompt",
         "",
         undefined,
         false,
@@ -401,7 +402,46 @@ describe("loginStates", () => {
       expect(mockPage.click).toHaveBeenCalledWith("#aadTileTitle");
     });
 
-    it("should prompt when multiple accounts found", async () => {
+    it.each(["auto", "prompt"] as const)(
+      "asks which Microsoft account to use in %s mode",
+      async (promptMode) => {
+        const mockPage = createMockPage();
+        const mockAadTile = {};
+        const mockMsaTile = {};
+        mockPage.$.mockImplementation((selector: string) => {
+          if (selector === "#aadTileTitle") return Promise.resolve(mockAadTile);
+          if (selector === "#msaTileTitle") return Promise.resolve(mockMsaTile);
+          return Promise.resolve(null);
+        });
+        mockPage.evaluate.mockImplementation((_fn: unknown, el: unknown) => {
+          if (el === mockAadTile) return Promise.resolve("Work Account");
+          if (el === mockMsaTile) return Promise.resolve("Personal Account");
+          return Promise.resolve("");
+        });
+        vi.mocked(inquirer.prompt).mockResolvedValue({
+          account: "Personal Account",
+        });
+
+        const consoleSpy = vi
+          .spyOn(console, "log")
+          .mockImplementation(() => {});
+
+        await getAccountSelectionState().handler(
+          mockPage as never,
+          createMockElementHandle() as never,
+          promptMode,
+          "",
+          undefined,
+          false,
+        );
+
+        expect(inquirer.prompt).toHaveBeenCalled();
+        expect(mockPage.click).toHaveBeenCalledWith("#msaTileTitle");
+        consoleSpy.mockRestore();
+      },
+    );
+
+    it("should use the work account with --no-prompt", async () => {
       const mockPage = createMockPage();
       const mockAadTile = {};
       const mockMsaTile = {};
@@ -415,45 +455,11 @@ describe("loginStates", () => {
         if (el === mockMsaTile) return Promise.resolve("Personal Account");
         return Promise.resolve("");
       });
-      vi.mocked(inquirer.prompt).mockResolvedValue({
-        account: "Personal Account",
-      });
-
-      const consoleSpy = vi.spyOn(console, "log").mockImplementation(() => {});
 
       await getAccountSelectionState().handler(
         mockPage as never,
         createMockElementHandle() as never,
-        false,
-        "",
-        undefined,
-        false,
-      );
-
-      expect(inquirer.prompt).toHaveBeenCalled();
-      expect(mockPage.click).toHaveBeenCalledWith("#msaTileTitle");
-      consoleSpy.mockRestore();
-    });
-
-    it("should use default account when noPrompt is true", async () => {
-      const mockPage = createMockPage();
-      const mockAadTile = {};
-      const mockMsaTile = {};
-      mockPage.$.mockImplementation((selector: string) => {
-        if (selector === "#aadTileTitle") return Promise.resolve(mockAadTile);
-        if (selector === "#msaTileTitle") return Promise.resolve(mockMsaTile);
-        return Promise.resolve(null);
-      });
-      mockPage.evaluate.mockImplementation((_fn: unknown, el: unknown) => {
-        if (el === mockAadTile) return Promise.resolve("Work Account");
-        if (el === mockMsaTile) return Promise.resolve("Personal Account");
-        return Promise.resolve("");
-      });
-
-      await getAccountSelectionState().handler(
-        mockPage as never,
-        createMockElementHandle() as never,
-        true,
+        "no-prompt",
         "",
         undefined,
         false,
@@ -488,7 +494,7 @@ describe("loginStates", () => {
         .handler(
           mockPage as never,
           createMockElementHandle() as never,
-          false,
+          "prompt",
           "",
           undefined,
           false,
@@ -511,7 +517,7 @@ describe("loginStates", () => {
       await getRememberMeState().handler(
         mockPage as never,
         createMockElementHandle() as never,
-        false,
+        "prompt",
         "",
         undefined,
         true, // rememberMe
@@ -526,7 +532,7 @@ describe("loginStates", () => {
       await getRememberMeState().handler(
         mockPage as never,
         createMockElementHandle() as never,
-        false,
+        "prompt",
         "",
         undefined,
         false, // rememberMe
@@ -565,7 +571,7 @@ describe("loginStates", () => {
       await getPasswordlessState().handler(
         mockPage as never,
         createMockElementHandle() as never,
-        false,
+        "prompt",
         "",
         undefined,
         false,
@@ -613,7 +619,7 @@ describe("loginStates", () => {
       await getPasswordlessState().handler(
         mockPage as never,
         createMockElementHandle() as never,
-        false,
+        "prompt",
         "",
         undefined,
         false,
@@ -648,7 +654,7 @@ describe("loginStates", () => {
       await getTfaInstructionsState().handler(
         mockPage as never,
         mockSelectedElement as never,
-        false,
+        "prompt",
         "",
         undefined,
         false,
@@ -688,7 +694,7 @@ describe("loginStates", () => {
       await getTfaInstructionsState().handler(
         mockPage as never,
         mockSelectedElement as never,
-        false,
+        "prompt",
         "",
         undefined,
         false,
@@ -725,7 +731,7 @@ describe("loginStates", () => {
       await getTfaInstructionsState().handler(
         mockPage as never,
         mockSelectedElement as never,
-        false,
+        "prompt",
         "",
         undefined,
         false,
@@ -760,7 +766,7 @@ describe("loginStates", () => {
         .handler(
           mockPage as never,
           mockElement as never,
-          false,
+          "prompt",
           "",
           undefined,
           false,
@@ -783,7 +789,7 @@ describe("loginStates", () => {
         .handler(
           mockPage as never,
           mockElement as never,
-          false,
+          "prompt",
           "",
           undefined,
           false,
@@ -810,7 +816,7 @@ describe("loginStates", () => {
         .handler(
           mockPage as never,
           mockElement as never,
-          false,
+          "prompt",
           "",
           undefined,
           false,
@@ -831,7 +837,7 @@ describe("loginStates", () => {
         .handler(
           mockPage as never,
           mockElement as never,
-          false,
+          "prompt",
           "",
           undefined,
           false,
@@ -861,7 +867,7 @@ describe("loginStates", () => {
       await getTfaCodeInputState().handler(
         mockPage as never,
         createMockElementHandle() as never,
-        false,
+        "prompt",
         "",
         undefined,
         false,
@@ -887,7 +893,7 @@ describe("loginStates", () => {
       await getTfaCodeInputState().handler(
         mockPage as never,
         createMockElementHandle() as never,
-        false,
+        "prompt",
         "",
         undefined,
         false,
@@ -910,7 +916,7 @@ describe("loginStates", () => {
       await getTfaCodeInputState().handler(
         mockPage as never,
         createMockElementHandle() as never,
-        false,
+        "prompt",
         "",
         undefined,
         false,
@@ -933,7 +939,7 @@ describe("loginStates", () => {
       await getTfaCodeInputState().handler(
         mockPage as never,
         createMockElementHandle() as never,
-        false,
+        "prompt",
         "",
         undefined,
         false,
@@ -959,7 +965,7 @@ describe("loginStates", () => {
       await getTfaCodeInputState().handler(
         mockPage as never,
         createMockElementHandle() as never,
-        false,
+        "prompt",
         "",
         undefined,
         false,
@@ -994,12 +1000,11 @@ describe("credential_process interactive challenges", () => {
         .handler(
           page as never,
           {} as never,
-          true,
+          "no-prompt",
           "",
           undefined,
           false,
           false,
-          true,
         ),
     ).rejects.toThrow("Authentication requires user input");
     expect(inquirer.prompt).not.toHaveBeenCalled();

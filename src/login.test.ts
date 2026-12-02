@@ -119,7 +119,7 @@ vi.mock("./systemChrome", () => ({
 import inquirer from "inquirer";
 import { awsConfig } from "./awsConfig";
 import { credentialCache } from "./credentialCache";
-import { states } from "./loginStates";
+import { type LoginPromptMode, states } from "./loginStates";
 import { paths } from "./paths";
 
 const AZURE_ENV_KEYS = [
@@ -570,9 +570,58 @@ describe("login", () => {
       vi.clearAllMocks();
     });
 
+    it("asks only for an unconfigured role in auto mode and keeps the default duration", async () => {
+      const roles = ["App", "ReadOnly"].map((roleArn) => ({
+        roleArn,
+        principalArn: "provider",
+      }));
+      vi.mocked(inquirer.prompt).mockResolvedValue({ role: "ReadOnly" });
+      const result = await login._askUserForRoleAndDurationAsync(
+        roles,
+        "auto",
+        "",
+        "8",
+      );
+      expect(inquirer.prompt).toHaveBeenCalledExactlyOnceWith([
+        expect.objectContaining({ name: "role" }),
+      ]);
+      expect(result).toEqual({
+        role: roles[1],
+        durationHours: 8,
+        choseRole: true,
+      });
+    });
+
+    it("uses the configured role in auto mode and stops when that ARN disappears", async () => {
+      const roles = ["App", "ReadOnly"].map((roleArn) => ({
+        roleArn,
+        principalArn: "provider",
+      }));
+      const result = await login._askUserForRoleAndDurationAsync(
+        roles,
+        "auto",
+        "ReadOnly",
+        "",
+      );
+      expect(result).toEqual({
+        role: roles[1],
+        durationHours: 1,
+        choseRole: false,
+      });
+      await expect(
+        login._askUserForRoleAndDurationAsync(
+          [roles[0]],
+          "auto",
+          "ReadOnly",
+          "",
+        ),
+      ).rejects.toThrow("Configured default role ARN");
+      expect(inquirer.prompt).not.toHaveBeenCalled();
+    });
+
     it("should throw CLIError when no roles are provided", async () => {
       const error = await login
-        ._askUserForRoleAndDurationAsync([], false, "", "1")
+        ._askUserForRoleAndDurationAsync([], "prompt", "", "1")
         .catch((e: unknown) => e);
       expect(error).toBeInstanceOf(CLIError);
       expect((error as CLIError).message).toBe(
@@ -592,7 +641,7 @@ describe("login", () => {
 
       const result = await login._askUserForRoleAndDurationAsync(
         roles,
-        false,
+        "prompt",
         "",
         "",
       );
@@ -616,7 +665,7 @@ describe("login", () => {
 
       const result = await login._askUserForRoleAndDurationAsync(
         roles,
-        true,
+        "no-prompt",
         "arn:aws:iam::123456789012:role/Role2",
         "8",
       );
@@ -644,7 +693,7 @@ describe("login", () => {
 
       const result = await login._askUserForRoleAndDurationAsync(
         roles,
-        false,
+        "prompt",
         "",
         "",
       );
@@ -666,7 +715,7 @@ describe("login", () => {
 
       const result = await login._askUserForRoleAndDurationAsync(
         roles,
-        false,
+        "prompt",
         "",
         "",
       );
@@ -687,7 +736,7 @@ describe("login", () => {
 
       const result = await login._askUserForRoleAndDurationAsync(
         roles,
-        true,
+        "no-prompt",
         "arn:aws:iam::123456789012:role/DefaultRole",
         "12",
       );
@@ -712,11 +761,11 @@ describe("login", () => {
       ];
 
       const error = await login
-        ._askUserForRoleAndDurationAsync(roles, true, "", "1")
+        ._askUserForRoleAndDurationAsync(roles, "no-prompt", "", "1")
         .catch((e: unknown) => e);
       expect(error).toBeInstanceOf(CLIError);
       expect((error as CLIError).message).toBe(
-        "--no-prompt requires azure_default_role_arn when multiple roles are available.",
+        "Multiple AWS roles are available. Set azure_default_role_arn for unattended login.",
       );
       expect(inquirer.prompt).not.toHaveBeenCalled();
     });
@@ -730,7 +779,7 @@ describe("login", () => {
               principalArn: "arn:aws:iam::222222222222:saml-provider/Provider",
             },
           ],
-          true,
+          "no-prompt",
           "arn:aws:iam::111111111111:role/Expected",
           "1",
         ),
@@ -748,7 +797,7 @@ describe("login", () => {
 
       const result = await login._askUserForRoleAndDurationAsync(
         roles,
-        true,
+        "no-prompt",
         "",
         "",
       );
@@ -767,7 +816,7 @@ describe("login", () => {
 
       const result = await login._askUserForRoleAndDurationAsync(
         roles,
-        true,
+        "no-prompt",
         "",
         "invalid",
       );
@@ -786,7 +835,7 @@ describe("login", () => {
       // Test with "0"
       let result = await login._askUserForRoleAndDurationAsync(
         roles,
-        true,
+        "no-prompt",
         "",
         "0",
       );
@@ -795,7 +844,7 @@ describe("login", () => {
       // Test with "-5"
       result = await login._askUserForRoleAndDurationAsync(
         roles,
-        true,
+        "no-prompt",
         "",
         "-5",
       );
@@ -812,7 +861,7 @@ describe("login", () => {
 
       const result = await login._askUserForRoleAndDurationAsync(
         roles,
-        true,
+        "no-prompt",
         "",
         "13",
       );
@@ -830,7 +879,7 @@ describe("login", () => {
 
       const result = await login._askUserForRoleAndDurationAsync(
         roles,
-        true,
+        "no-prompt",
         "",
         "1.5",
       );
@@ -848,7 +897,7 @@ describe("login", () => {
 
       const result = await login._askUserForRoleAndDurationAsync(
         roles,
-        true,
+        "no-prompt",
         "",
         "1e1",
       );
@@ -875,7 +924,7 @@ describe("login", () => {
       });
 
       const error = await login
-        ._askUserForRoleAndDurationAsync(roles, false, "", "1")
+        ._askUserForRoleAndDurationAsync(roles, "prompt", "", "1")
         .catch((e: unknown) => e);
 
       expect(error).toBeInstanceOf(Error);
@@ -893,7 +942,7 @@ describe("login", () => {
       vi.mocked(inquirer.prompt).mockResolvedValue({ durationHours: "1.5" });
 
       const error = await login
-        ._askUserForRoleAndDurationAsync(roles, false, "", "")
+        ._askUserForRoleAndDurationAsync(roles, "prompt", "", "")
         .catch((e: unknown) => e);
 
       expect(error).toBeInstanceOf(CLIError);
@@ -1036,6 +1085,7 @@ describe("login", () => {
         },
       ]);
       vi.spyOn(login, "_askUserForRoleAndDurationAsync").mockResolvedValue({
+        choseRole: false,
         role: {
           roleArn: "arn:aws:iam::123456789012:role/TestRole",
           principalArn: "arn:aws:iam::123456789012:saml-provider/TestProvider",
@@ -1064,7 +1114,7 @@ describe("login", () => {
         "default",
         "cli",
         true,
-        true,
+        "no-prompt",
         false,
         false,
         false,
@@ -1094,7 +1144,7 @@ describe("login", () => {
         "default",
         "cli",
         true,
-        true,
+        "no-prompt",
         false,
         false,
         false,
@@ -1126,7 +1176,7 @@ describe("login", () => {
         "default",
         "cli",
         true,
-        true,
+        "no-prompt",
         false,
         false,
         false,
@@ -1153,6 +1203,7 @@ describe("login", () => {
         },
       ]);
       vi.spyOn(login, "_askUserForRoleAndDurationAsync").mockResolvedValue({
+        choseRole: false,
         role: {
           roleArn: "arn:aws:iam::123456789012:role/TestRole",
           principalArn: "arn:aws:iam::123456789012:saml-provider/TestProvider",
@@ -1182,7 +1233,7 @@ describe("login", () => {
           "default",
           "invalid-mode",
           true,
-          true,
+          "no-prompt",
           false,
           false,
           false,
@@ -1209,7 +1260,7 @@ describe("login", () => {
         "default",
         "cli",
         true,
-        true,
+        "no-prompt",
         false,
         false,
         false,
@@ -1239,7 +1290,7 @@ describe("login", () => {
         "default",
         "cli",
         true,
-        true,
+        "no-prompt",
         false,
         false,
         false,
@@ -1269,7 +1320,7 @@ describe("login", () => {
         "default",
         "cli",
         true,
-        true,
+        "no-prompt",
         false,
         false,
         false,
@@ -1329,6 +1380,7 @@ describe("login", () => {
       const askUserSpy = vi
         .spyOn(login, "_askUserForRoleAndDurationAsync")
         .mockResolvedValue({
+          choseRole: false,
           role,
           durationHours: 1,
         });
@@ -1340,7 +1392,7 @@ describe("login", () => {
         "default",
         "cli",
         true,
-        false,
+        "prompt",
         false,
         false,
         false,
@@ -1350,8 +1402,8 @@ describe("login", () => {
         true,
       );
 
-      expect(performLoginSpy.mock.calls[0][4]).toBe(true);
-      expect(askUserSpy.mock.calls[0][1]).toBe(true);
+      expect(performLoginSpy.mock.calls[0][4]).toBe("no-prompt");
+      expect(askUserSpy.mock.calls[0][1]).toBe("no-prompt");
       expect(assumeRoleSpy.mock.calls[0][6]).toBe(false);
       expect(console.error).toHaveBeenCalledWith("Using AWS region us-east-1");
       expect(console.error).toHaveBeenCalledWith(
@@ -1495,7 +1547,7 @@ describe("login", () => {
           "default",
           "cli",
           true,
-          noPrompt,
+          noPrompt ? "no-prompt" : "prompt",
           false,
           false,
           false,
@@ -1510,11 +1562,11 @@ describe("login", () => {
           );
         else await result;
 
-        if (noPrompt || wired) {
+        if (noPrompt) {
           expect(inquirer.prompt).not.toHaveBeenCalled();
         } else {
           expect(inquirer.prompt).toHaveBeenCalledWith(
-            roleCount === 1
+            roleCount === 1 || wired
               ? [expect.objectContaining({ name: "durationHours" })]
               : [
                   expect.objectContaining({ name: "role" }),
@@ -1530,48 +1582,57 @@ describe("login", () => {
       },
     );
 
-    it("should mention credential-process when a default role ARN is required", async () => {
-      vi.mocked(awsConfig.getProfileConfigAsync).mockResolvedValue({
-        azure_tenant_id: "tenant",
-        azure_app_id_uri: "app",
-        azure_default_username: "user",
-        azure_default_role_arn: "",
-        azure_default_duration_hours: "1",
-        azure_default_remember_me: false,
-        region: "us-east-1",
-      });
-      vi.spyOn(login, "_performLoginAsync").mockResolvedValue("saml");
-      vi.spyOn(login, "_parseRolesFromSamlResponse").mockReturnValue([
-        role,
-        {
-          roleArn: "arn:aws:iam::123456789012:role/OtherRole",
-          principalArn: "arn:aws:iam::123456789012:saml-provider/Provider2",
-        },
-      ]);
-      const assumeRoleSpy = vi.spyOn(login, "_assumeRoleAsync");
+    it.each([
+      { wired: true, command: "az2aws --profile=default" },
+      { wired: false, command: "az2aws --profile=default --configure" },
+    ])(
+      "gives the role setup command for a non-interactive login (wired=$wired)",
+      async ({ wired, command }) => {
+        vi.mocked(awsConfig.getProfileConfigAsync).mockResolvedValue({
+          azure_tenant_id: "tenant",
+          azure_app_id_uri: "app",
+          azure_default_username: "user",
+          azure_default_role_arn: "",
+          azure_default_duration_hours: "1",
+          azure_default_remember_me: false,
+          region: "us-east-1",
+          credential_process: wired
+            ? "az2aws --profile=default --credential-process"
+            : undefined,
+        });
+        vi.spyOn(login, "_performLoginAsync").mockResolvedValue("saml");
+        vi.spyOn(login, "_parseRolesFromSamlResponse").mockReturnValue([
+          role,
+          {
+            roleArn: "arn:aws:iam::123456789012:role/OtherRole",
+            principalArn: "arn:aws:iam::123456789012:saml-provider/Provider2",
+          },
+        ]);
+        const assumeRoleSpy = vi.spyOn(login, "_assumeRoleAsync");
 
-      const error = await login
-        .loginAsync(
-          "default",
-          "cli",
-          true,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false,
-          true,
-        )
-        .catch((e: unknown) => e);
+        const error = await login
+          .loginAsync(
+            "default",
+            "cli",
+            true,
+            "prompt",
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            true,
+          )
+          .catch((e: unknown) => e);
 
-      expect(error).toBeInstanceOf(CLIError);
-      expect((error as CLIError).message).toBe(
-        "--credential-process requires azure_default_role_arn when multiple roles are available.",
-      );
-      expect(assumeRoleSpy).not.toHaveBeenCalled();
-    });
+        expect(error).toBeInstanceOf(CLIError);
+        expect((error as CLIError).message).toBe(
+          `Multiple AWS roles are available. Set azure_default_role_arn for unattended login. Run ${command} in a terminal.`,
+        );
+        expect(assumeRoleSpy).not.toHaveBeenCalled();
+      },
+    );
 
     it("should serve cached credentials without performing a login", async () => {
       vi.mocked(
@@ -1583,7 +1644,7 @@ describe("login", () => {
         "default",
         "cli",
         true,
-        false,
+        "prompt",
         false,
         false,
         false,
@@ -1613,10 +1674,11 @@ describe("login", () => {
       });
     });
 
-    it("should read a cache populated by another process only after taking the browser lock", async () => {
+    it("uses the default role and cache saved by another login while waiting for the browser lock", async () => {
       vi.mocked(awsConfig.getProfileConfigAsync).mockResolvedValue({
         ...profile,
         azure_default_remember_me: true,
+        azure_default_role_arn: "",
       });
       vi.mocked(
         credentialCache.getValidCachedCredentialsAsync,
@@ -1627,6 +1689,11 @@ describe("login", () => {
           expect(
             credentialCache.getValidCachedCredentialsAsync,
           ).not.toHaveBeenCalled();
+          vi.mocked(awsConfig.getProfileConfigAsync).mockResolvedValue({
+            ...profile,
+            azure_default_remember_me: true,
+            azure_default_role_arn: role.roleArn,
+          });
           vi.mocked(
             credentialCache.getValidCachedCredentialsAsync,
           ).mockResolvedValue(credentials);
@@ -1637,7 +1704,7 @@ describe("login", () => {
         "default",
         "cli",
         false,
-        true,
+        "no-prompt",
         false,
         false,
         false,
@@ -1647,6 +1714,12 @@ describe("login", () => {
         true,
       );
       expect(browser).not.toHaveBeenCalled();
+      expect(
+        credentialCache.getValidCachedCredentialsAsync,
+      ).toHaveBeenCalledWith(
+        "default",
+        expect.objectContaining({ azure_default_role_arn: role.roleArn }),
+      );
       expect(
         JSON.parse(vi.mocked(console.log).mock.calls[0][0] as string)
           .AccessKeyId,
@@ -1663,7 +1736,7 @@ describe("login", () => {
           "default",
           "invalid-mode",
           true,
-          false,
+          "prompt",
           false,
           false,
           false,
@@ -1688,6 +1761,7 @@ describe("login", () => {
         .mockResolvedValue("saml");
       vi.spyOn(login, "_parseRolesFromSamlResponse").mockReturnValue([role]);
       vi.spyOn(login, "_askUserForRoleAndDurationAsync").mockResolvedValue({
+        choseRole: false,
         role,
         durationHours: 1,
       });
@@ -1697,7 +1771,7 @@ describe("login", () => {
         "default",
         "cli",
         true,
-        false,
+        "prompt",
         false,
         false,
         false,
@@ -1721,6 +1795,7 @@ describe("login", () => {
       vi.spyOn(login, "_performLoginAsync").mockResolvedValue("saml");
       vi.spyOn(login, "_parseRolesFromSamlResponse").mockReturnValue([role]);
       vi.spyOn(login, "_askUserForRoleAndDurationAsync").mockResolvedValue({
+        choseRole: false,
         role,
         durationHours: 1,
       });
@@ -1730,7 +1805,7 @@ describe("login", () => {
         "default",
         "cli",
         true,
-        false,
+        "prompt",
         false,
         false,
         false,
@@ -1780,6 +1855,7 @@ describe("login", () => {
       vi.spyOn(login, "_performLoginAsync").mockResolvedValue("saml");
       vi.spyOn(login, "_parseRolesFromSamlResponse").mockReturnValue([role]);
       vi.spyOn(login, "_askUserForRoleAndDurationAsync").mockResolvedValue({
+        choseRole: false,
         role,
         durationHours: 1,
       });
@@ -1805,7 +1881,7 @@ describe("login", () => {
         "default",
         "cli",
         true,
-        false,
+        "prompt",
         false,
         false,
         false,
@@ -1818,10 +1894,10 @@ describe("login", () => {
       expect(assumeRoleSpy.mock.calls[0][6]).toBe(false);
       expect(
         vi.mocked(login._askUserForRoleAndDurationAsync).mock.calls[0][1],
-      ).toBe(true);
+      ).toBe("prompt");
       expect(
         vi.mocked(login._askUserForRoleAndDurationAsync).mock.calls[0][4],
-      ).toBe("--credential-process");
+      ).toBe(true);
       expect(credentialCache.setCachedCredentialsAsync).toHaveBeenCalledWith(
         "default",
         credentials,
@@ -1843,7 +1919,7 @@ describe("login", () => {
           "default",
           "cli",
           true,
-          false,
+          "prompt",
           false,
           false,
           false,
@@ -1875,7 +1951,7 @@ describe("login", () => {
           "default",
           "cli",
           true,
-          false,
+          "prompt",
           false,
           false,
           false,
@@ -1907,7 +1983,7 @@ describe("login", () => {
         "default",
         "cli",
         true,
-        false,
+        "prompt",
         false,
         false,
         false,
@@ -2010,7 +2086,7 @@ describe("login", () => {
       await login.loginAll(
         "cli",
         true,
-        true,
+        "no-prompt",
         false,
         false,
         false,
@@ -2036,7 +2112,7 @@ describe("login", () => {
       await login.loginAll(
         "cli",
         true,
-        true,
+        "no-prompt",
         false,
         false,
         false,
@@ -2053,7 +2129,7 @@ describe("login", () => {
         "profile1",
         "cli",
         true,
-        true,
+        "no-prompt",
         false,
         false,
         false,
@@ -2065,7 +2141,7 @@ describe("login", () => {
         "profile2",
         "cli",
         true,
-        true,
+        "no-prompt",
         false,
         false,
         false,
@@ -2092,7 +2168,7 @@ describe("login", () => {
       await login.loginAll(
         "cli",
         true,
-        true,
+        "no-prompt",
         false,
         false,
         false,
@@ -2107,7 +2183,7 @@ describe("login", () => {
         "profile1",
         "cli",
         true,
-        true,
+        "no-prompt",
         false,
         false,
         false,
@@ -2119,7 +2195,7 @@ describe("login", () => {
         "profile3",
         "cli",
         true,
-        true,
+        "no-prompt",
         false,
         false,
         false,
@@ -2142,7 +2218,7 @@ describe("login", () => {
       await login.loginAll(
         "cli",
         true,
-        true,
+        "no-prompt",
         false,
         false,
         false,
@@ -2167,7 +2243,7 @@ describe("login", () => {
         .loginAll(
           "cli",
           true,
-          true,
+          "no-prompt",
           false,
           false,
           false,
@@ -2198,7 +2274,7 @@ describe("login", () => {
         .loginAll(
           "cli",
           true,
-          true,
+          "no-prompt",
           false,
           false,
           false,
@@ -2226,7 +2302,7 @@ describe("login", () => {
       await login.loginAll(
         "cli",
         true,
-        true,
+        "no-prompt",
         false,
         false,
         false,
@@ -2242,7 +2318,7 @@ describe("login", () => {
         "az2awsProfile",
         "cli",
         true,
-        true,
+        "no-prompt",
         false,
         false,
         false,
@@ -2296,7 +2372,7 @@ describe("login", () => {
       await login.loginAll(
         "cli",
         true,
-        true,
+        "no-prompt",
         false,
         false,
         false,
@@ -2323,7 +2399,7 @@ describe("login", () => {
       await login.loginAll(
         "cli",
         true,
-        true,
+        "no-prompt",
         false,
         false,
         false,
@@ -2353,7 +2429,7 @@ describe("login", () => {
       await login.loginAll(
         "cli",
         true,
-        true,
+        "no-prompt",
         false,
         false,
         false,
@@ -2385,7 +2461,7 @@ describe("login", () => {
       await login.loginAll(
         "cli",
         true,
-        true,
+        "no-prompt",
         false,
         false,
         false,
@@ -2424,7 +2500,7 @@ describe("login", () => {
       await login.loginAll(
         "cli",
         true,
-        true,
+        "no-prompt",
         false,
         false,
         false,
@@ -2463,7 +2539,7 @@ describe("login", () => {
       const error = await login
         ._askUserForRoleAndDurationAsync(
           roles,
-          true,
+          "no-prompt",
           "arn:aws:iam::123456789012:role/NonExistentRole",
           "1",
         )
@@ -2941,7 +3017,7 @@ describe("login", () => {
           true, // headless
           false, // disableSandbox
           false, // cliProxy
-          false, // noPrompt
+          "prompt", // promptMode
           false, // enableChromeNetworkService
           "", // defaultUsername
           undefined, // defaultPassword
@@ -2976,7 +3052,7 @@ describe("login", () => {
           true,
           false,
           false,
-          false,
+          "prompt",
           false,
           "",
           undefined,
@@ -3013,7 +3089,7 @@ describe("login", () => {
           true,
           false,
           false,
-          false,
+          "prompt",
           false,
           "",
           undefined,
@@ -3049,7 +3125,7 @@ describe("login", () => {
           false,
           false,
           false,
-          false,
+          "prompt",
           false,
           "",
           undefined,
@@ -3081,7 +3157,7 @@ describe("login", () => {
           false,
           false,
           false,
-          false,
+          "prompt",
           false,
           "",
           undefined,
@@ -3111,7 +3187,7 @@ describe("login", () => {
           false,
           false,
           false,
-          false,
+          "prompt",
           false,
           "",
           undefined,
@@ -3144,7 +3220,7 @@ describe("login", () => {
           false,
           false,
           false,
-          false,
+          "prompt",
           false,
           "",
           undefined,
@@ -3173,7 +3249,7 @@ describe("login", () => {
           false,
           false,
           false,
-          false,
+          "prompt",
           false,
           "",
           undefined,
@@ -3198,7 +3274,7 @@ describe("login", () => {
           true, // headless
           false,
           false,
-          false,
+          "prompt",
           false,
           "",
           undefined,
@@ -3241,7 +3317,7 @@ describe("login", () => {
           true, // headless
           false,
           false,
-          false,
+          "prompt",
           false,
           "",
           undefined,
@@ -3268,7 +3344,7 @@ describe("login", () => {
           false, // headless
           false,
           false,
-          false,
+          "prompt",
           false,
           "",
           undefined,
@@ -3298,7 +3374,7 @@ describe("login", () => {
           true,
           false,
           false,
-          false,
+          "prompt",
           false,
           "",
           undefined,
@@ -3331,7 +3407,7 @@ describe("login", () => {
           true,
           false,
           false,
-          false,
+          "prompt",
           false,
           "",
           undefined,
@@ -3361,7 +3437,7 @@ describe("login", () => {
           true,
           false,
           false,
-          false,
+          "prompt",
           false,
           "",
           undefined,
@@ -3390,7 +3466,7 @@ describe("login", () => {
           true,
           false,
           false,
-          false,
+          "prompt",
           false,
           "",
           undefined,
@@ -3420,7 +3496,7 @@ describe("login", () => {
           false,
           false,
           false,
-          false,
+          "prompt",
           false,
           "",
           undefined,
@@ -3448,7 +3524,7 @@ describe("login", () => {
           true,
           true, // disableSandbox
           false,
-          false,
+          "prompt",
           false,
           "",
           undefined,
@@ -3475,7 +3551,7 @@ describe("login", () => {
           true,
           false,
           false,
-          false,
+          "prompt",
           true, // enableChromeNetworkService
           "",
           undefined,
@@ -3502,7 +3578,7 @@ describe("login", () => {
           true,
           false,
           false,
-          false,
+          "prompt",
           false,
           "",
           undefined,
@@ -3529,7 +3605,7 @@ describe("login", () => {
           true,
           false,
           false,
-          false,
+          "prompt",
           false,
           "",
           undefined,
@@ -3559,7 +3635,7 @@ describe("login", () => {
           true,
           false,
           false,
-          false,
+          "prompt",
           false,
           "",
           undefined,
@@ -3586,7 +3662,7 @@ describe("login", () => {
           false, // headless=false
           false,
           false,
-          false,
+          "prompt",
           false,
           "",
           undefined,
@@ -3616,7 +3692,7 @@ describe("login", () => {
           false, // headless=false
           false,
           false,
-          false,
+          "prompt",
           false,
           "",
           undefined,
@@ -3651,7 +3727,7 @@ describe("login", () => {
           true,
           false,
           false,
-          false,
+          "prompt",
           false,
           "",
           undefined,
@@ -3731,7 +3807,7 @@ describe("login", () => {
         false, // headless=false
         false,
         false, // cliProxy=false
-        false,
+        "prompt",
         false,
         "",
         undefined,
@@ -3797,7 +3873,7 @@ describe("login", () => {
         async handler(
           _page: unknown,
           _selected: unknown,
-          _noPrompt: boolean,
+          _promptMode: LoginPromptMode,
           _defaultUsername: string,
           _defaultPassword: string | undefined,
           rememberMe: boolean,
@@ -3816,7 +3892,7 @@ describe("login", () => {
             true,
             false,
             true,
-            false,
+            "prompt",
             false,
             "",
             undefined,
@@ -3913,7 +3989,7 @@ describe("login", () => {
           true,
           false,
           true, // cliProxy
-          false,
+          "prompt",
           false,
           "",
           undefined,
@@ -3985,7 +4061,7 @@ describe("login", () => {
           true,
           false,
           true,
-          false,
+          "prompt",
           false,
           "",
           undefined,
@@ -4054,7 +4130,7 @@ describe("login", () => {
           true,
           false,
           true,
-          false,
+          "prompt",
           false,
           "",
           undefined,
@@ -4082,7 +4158,7 @@ describe("login", () => {
           true,
           false,
           false,
-          false,
+          "prompt",
           false,
           "",
           undefined,
@@ -4109,7 +4185,7 @@ describe("login", () => {
           true,
           false,
           false,
-          false,
+          "prompt",
           false,
           "",
           undefined,
@@ -4144,7 +4220,7 @@ describe("login", () => {
           true,
           false,
           false,
-          false,
+          "prompt",
           false,
           "",
           undefined,
@@ -4180,7 +4256,7 @@ describe("login", () => {
           true,
           false,
           false,
-          false,
+          "prompt",
           false,
           "",
           undefined,
@@ -4266,7 +4342,7 @@ describe("login", () => {
         true,
         false,
         false, // cliProxy=false, so it waits for samlResponsePromise
-        false,
+        "prompt",
         false,
         "",
         undefined,
@@ -4303,7 +4379,7 @@ describe("login", () => {
         true,
         false,
         false,
-        false,
+        "prompt",
         false,
         "",
         undefined,
@@ -4339,7 +4415,7 @@ describe("login", () => {
         true,
         false,
         false,
-        false,
+        "prompt",
         false,
         "",
         undefined,
@@ -4374,7 +4450,7 @@ describe("login", () => {
         true,
         false,
         false,
-        false,
+        "prompt",
         false,
         "",
         undefined,
@@ -4425,7 +4501,7 @@ describe("login", () => {
           true,
           false,
           false,
-          false,
+          "prompt",
           false,
           "",
           undefined,
@@ -4462,7 +4538,7 @@ describe("login", () => {
         true,
         false,
         false,
-        false,
+        "prompt",
         false,
         "",
         undefined,
@@ -4501,7 +4577,7 @@ describe("login", () => {
         true,
         false,
         false,
-        false,
+        "prompt",
         false,
         "",
         undefined,
@@ -4605,7 +4681,7 @@ describe("login", () => {
           true, // headless
           false,
           true, // cliProxy=true
-          false,
+          "prompt",
           false,
           "",
           undefined,
@@ -4654,7 +4730,7 @@ describe("login", () => {
           true,
           false,
           true,
-          false,
+          "prompt",
           false,
           "",
           undefined,
@@ -4686,7 +4762,7 @@ describe("login", () => {
           true,
           false,
           true,
-          false,
+          "prompt",
           false,
           "",
           undefined,
@@ -4714,7 +4790,7 @@ describe("login", () => {
           true,
           false,
           true,
-          false,
+          "prompt",
           false,
           "",
           undefined,
@@ -4755,7 +4831,7 @@ describe("login", () => {
           true,
           false,
           true, // cliProxy=true
-          false,
+          "prompt",
           false,
           "",
           undefined,
@@ -4789,7 +4865,7 @@ describe("login", () => {
           true,
           false,
           true, // cliProxy=true
-          false,
+          "prompt",
           false,
           "",
           undefined,
@@ -4894,7 +4970,7 @@ describe("login", () => {
         true,
         false,
         false, // cliProxy=false
-        false,
+        "prompt",
         false,
         "",
         undefined,
@@ -4961,7 +5037,7 @@ describe("login", () => {
         true, // headless
         false,
         false, // cliProxy=false
-        false,
+        "prompt",
         false,
         "",
         undefined,
@@ -5023,7 +5099,7 @@ describe("login", () => {
         true,
         false,
         false,
-        false,
+        "prompt",
         false,
         "",
         undefined,
@@ -5068,7 +5144,7 @@ describe("login", () => {
         true,
         false,
         false,
-        false,
+        "prompt",
         false,
         "",
         undefined,
@@ -5104,7 +5180,7 @@ describe("login", () => {
         true,
         false,
         false,
-        false,
+        "prompt",
         false,
         "",
         undefined,
@@ -5161,7 +5237,7 @@ describe("login", () => {
           "default",
           "cli",
           true,
-          true,
+          "no-prompt",
           false,
           false,
           false,
@@ -5193,6 +5269,7 @@ describe("login", () => {
         },
       ]);
       vi.spyOn(login, "_askUserForRoleAndDurationAsync").mockResolvedValue({
+        choseRole: false,
         role: {
           roleArn: "arn:aws:iam::123456789012:role/TestRole",
           principalArn: "arn:aws:iam::123456789012:saml-provider/TestProvider",
@@ -5208,7 +5285,7 @@ describe("login", () => {
           "default",
           "cli",
           true,
-          true,
+          "no-prompt",
           false,
           false,
           false,

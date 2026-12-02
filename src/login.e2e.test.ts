@@ -128,7 +128,7 @@ describe("login e2e", () => {
         );
 
         const disableSandbox = true;
-        const noPrompt = true;
+        const promptMode = "no-prompt";
         const enableChromeNetworkService = false;
         const awsNoVerifySsl = false;
         const enableChromeSeamlessSso = false;
@@ -142,7 +142,7 @@ describe("login e2e", () => {
             e2eConfig.profileName,
             e2eConfig.mode,
             disableSandbox,
-            noPrompt,
+            promptMode,
             enableChromeNetworkService,
             awsNoVerifySsl,
             enableChromeSeamlessSso,

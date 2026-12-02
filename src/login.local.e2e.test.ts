@@ -6,6 +6,7 @@ import { createRequire } from "node:module";
 import { paths } from "./paths";
 import { URL } from "node:url";
 import zlib from "node:zlib";
+import inquirer from "inquirer";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import type { Browser } from "puppeteer-core";
 import { buildPuppeteerBundle } from "../scripts/bundle.mjs";
@@ -252,6 +253,51 @@ async function startAuthenticatedProxyAsync(target: string) {
 }
 
 describe.skipIf(!systemBrowser)("login local e2e (fake IdP)", () => {
+  it.each(["auto", "no-prompt"] as const)(
+    "handles a verification-code challenge in %s mode",
+    async (promptMode) => {
+      const assertion = Buffer.from(SAML_ASSERTION_XML).toString("base64");
+      const page = htmlPage(`
+        <form method="POST" action="https://signin.aws.amazon.com/saml">
+          <input name="otc" pattern="123456" required>
+          <input type="hidden" name="SAMLResponse" value="${assertion}">
+          <input type="submit">
+        </form>`);
+      const prompt = vi
+        .spyOn(inquirer, "prompt")
+        .mockResolvedValue({ verificationCode: "123456" });
+      try {
+        const result = login._performLoginAsync(
+          "data:text/html," + encodeURIComponent(page),
+          true,
+          true,
+          true,
+          promptMode,
+          false,
+          "",
+          undefined,
+          false,
+          false,
+          false,
+          false,
+        );
+        if (promptMode === "auto") {
+          await expect(result).resolves.toBe(assertion);
+          expect(prompt).toHaveBeenCalledExactlyOnceWith([
+            expect.objectContaining({ name: "verificationCode" }),
+          ]);
+        } else {
+          await expect(result).rejects.toThrow(
+            "Authentication requires user input (verification code)",
+          );
+          expect(prompt).not.toHaveBeenCalled();
+        }
+      } finally {
+        prompt.mockRestore();
+      }
+    },
+  );
+
   it.each([
     { proxy: false, incognito: false },
     { proxy: true, incognito: false },
@@ -298,7 +344,7 @@ describe.skipIf(!systemBrowser)("login local e2e (fake IdP)", () => {
           true, // headless
           true, // disableSandbox: CI containers restrict user namespaces
           true, // cliProxy: drive the pages through the state machine
-          true, // noPrompt
+          "no-prompt", // promptMode
           false, // enableChromeNetworkService
           USERNAME,
           PASSWORD,
@@ -380,7 +426,7 @@ describe.skipIf(!systemBrowser)("login local e2e (fake IdP)", () => {
           true,
           true,
           true,
-          true,
+          "no-prompt",
           false,
           USERNAME,
           PASSWORD,

@@ -8,7 +8,7 @@ it("leaves stdout empty when a credential_process login requires a password", as
       contents: `import {states} from './src/loginStates';
         console.log = () => {};
         states.find(state => state.name === 'password input').handler(
-          {$: async () => null}, {}, true, '', undefined, false, false, true
+          {$: async () => null}, {}, 'no-prompt', '', undefined, false, false
         ).catch(error => { process.stderr.write(error.message); process.exitCode = 2; });`,
       resolveDir: process.cwd(),
     },

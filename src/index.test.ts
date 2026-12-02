@@ -18,10 +18,20 @@ vi.mock("./updateNotifier", () => ({
 describe("CLI prompt options", () => {
   const originalArgv = process.argv;
 
+  function mockTerminal(input: boolean, output: boolean): void {
+    vi.spyOn(process, "stdin", "get").mockReturnValue(
+      Object.create(process.stdin, { isTTY: { value: input } }),
+    );
+    vi.spyOn(process, "stdout", "get").mockReturnValue(
+      Object.create(process.stdout, { isTTY: { value: output } }),
+    );
+  }
+
   beforeEach(() => {
     vi.clearAllMocks();
     vi.resetModules();
     vi.spyOn(process, "on").mockReturnValue(process);
+    mockTerminal(true, true);
   });
 
   afterEach(() => {
@@ -30,16 +40,16 @@ describe("CLI prompt options", () => {
   });
 
   it.each([
-    { flags: [], noPrompt: true },
-    { flags: ["--no-prompt"], noPrompt: true },
-    { flags: ["--prompt"], noPrompt: false },
-    { flags: ["--no-prompt", "--prompt"], noPrompt: false },
-    { flags: ["--prompt", "--no-prompt"], noPrompt: true },
-  ])("passes noPrompt=$noPrompt for $flags", async ({ flags, noPrompt }) => {
+    { flags: [], mode: "auto" },
+    { flags: ["--no-prompt"], mode: "no-prompt" },
+    { flags: ["--prompt"], mode: "prompt" },
+    { flags: ["--no-prompt", "--prompt"], mode: "prompt" },
+    { flags: ["--prompt", "--no-prompt"], mode: "no-prompt" },
+  ])("uses $mode for $flags in a terminal", async ({ flags, mode }) => {
     process.argv = ["node", "az2aws", "--profile", "test", ...flags];
     await import("./index");
     expect(login.loginAsync).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(login.loginAsync).mock.calls[0][3]).toBe(noPrompt);
+    expect(vi.mocked(login.loginAsync).mock.calls[0][3]).toBe(mode);
   });
 
   it.each([false, true])(
@@ -53,7 +63,27 @@ describe("CLI prompt options", () => {
       ];
       await import("./index");
       expect(login.loginAll).toHaveBeenCalledTimes(1);
-      expect(vi.mocked(login.loginAll).mock.calls[0][2]).toBe(!prompt);
+      expect(vi.mocked(login.loginAll).mock.calls[0][2]).toBe(
+        prompt ? "prompt" : "auto",
+      );
+    },
+  );
+
+  it.each([
+    { flags: [], input: false, output: true },
+    { flags: ["--prompt"], input: true, output: false },
+    { flags: ["--all-profiles"], input: false, output: false },
+  ])(
+    "runs unattended with input=$input, output=$output and $flags",
+    async ({ flags, input, output }) => {
+      mockTerminal(input, output);
+      process.argv = ["node", "az2aws", ...flags];
+      await import("./index");
+      if (flags.includes("--all-profiles")) {
+        expect(vi.mocked(login.loginAll).mock.calls[0][2]).toBe("no-prompt");
+      } else {
+        expect(vi.mocked(login.loginAsync).mock.calls[0][3]).toBe("no-prompt");
+      }
     },
   );
 
