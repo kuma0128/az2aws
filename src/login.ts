@@ -1,4 +1,5 @@
 import { setTimeout } from "node:timers/promises";
+import { isDeepStrictEqual } from "node:util";
 import crypto from "node:crypto";
 import inquirer, { type DistinctQuestion } from "inquirer";
 import zlib from "zlib";
@@ -12,14 +13,17 @@ import type {
 } from "puppeteer-core";
 import querystring from "querystring";
 import _debug from "debug";
-import { CLIError } from "./CLIError";
+import { CLIError, LoginInputRequiredError } from "./CLIError";
 import {
   authenticateBrowserProxyAsync,
   parseBrowserProxy,
 } from "./browserProxy";
 import { awsConfig, ProfileConfig, ProfileCredentials } from "./awsConfig";
 import { credentialCache } from "./credentialCache";
-import { isAz2awsCredentialProcess } from "./credentialProcess";
+import {
+  buildLoginCommand,
+  isAz2awsCredentialProcess,
+} from "./credentialProcess";
 import { paths } from "./paths";
 import { withFileLock } from "./fileLock";
 import fs from "fs/promises";
@@ -27,7 +31,7 @@ import os from "os";
 import path from "path";
 import { Agent } from "https";
 import { NodeHttpHandler } from "@smithy/node-http-handler";
-import { states } from "./loginStates";
+import { type LoginPromptMode, states } from "./loginStates";
 import {
   parseSessionDurationHours,
   sessionDurationHoursValidationMessage,
@@ -501,7 +505,7 @@ export const login = {
     profileName: string,
     mode: string,
     disableSandbox: boolean,
-    noPrompt: boolean,
+    promptMode: LoginPromptMode,
     enableChromeNetworkService: boolean,
     awsNoVerifySsl: boolean,
     enableChromeSeamlessSso: boolean,
@@ -512,7 +516,7 @@ export const login = {
     forceRefresh = false,
   ): Promise<void> {
     const originalConsoleLog = console.log;
-    const effectiveNoPrompt = credentialProcess ? true : noPrompt;
+    const effectiveMode = credentialProcess ? "no-prompt" : promptMode;
 
     try {
       if (credentialProcess) {
@@ -536,8 +540,12 @@ export const login = {
       // Load environment overrides before consulting the cache so credentials
       // issued for an earlier tenant, application, role, or user cannot be
       // returned after the effective profile configuration changes.
-      const profile = await this._loadProfileAsync(profileName);
-      const run = async (browserLockHeld: boolean): Promise<void> => {
+      const initialProfile = await this._loadProfileAsync(profileName);
+      const run = async (
+        profile: ProfileConfig,
+        browserLockHeld: boolean,
+      ): Promise<void> => {
+        console.log(`Logging in with profile '${profileName}'...`);
         const wiredToCredentialProcess = this._isManagedByCredentialProcess(
           profile,
           profileName,
@@ -584,8 +592,8 @@ export const login = {
           loginUrl,
           headless,
           disableSandbox,
-          cliProxy || credentialProcess,
-          effectiveNoPrompt,
+          cliProxy || effectiveMode === "no-prompt",
+          effectiveMode,
           enableChromeNetworkService,
           profile.azure_default_username,
           profile.azure_default_password,
@@ -595,22 +603,34 @@ export const login = {
           disableGpu,
           incognito,
           allowSensitiveOutput,
-          { browserLockHeld, strictNonInteractive: credentialProcess },
+          { browserLockHeld },
         );
         const roles = this._parseRolesFromSamlResponse(samlResponse);
-        const useConfiguredRole = effectiveNoPrompt || wiredToCredentialProcess;
-        const configuredRoleModeLabel =
-          credentialProcess || wiredToCredentialProcess
-            ? "--credential-process"
-            : "--no-prompt";
-        const { role, durationHours } =
+        const { role, durationHours, choseRole } =
           await this._askUserForRoleAndDurationAsync(
             roles,
-            useConfiguredRole,
+            effectiveMode,
             profile.azure_default_role_arn,
             profile.azure_default_duration_hours,
-            configuredRoleModeLabel,
+            wiredToCredentialProcess,
           );
+
+        const saveRole = wiredToCredentialProcess && choseRole;
+        if (saveRole) {
+          const { confirmed } = await inquirer.prompt<{ confirmed: boolean }>([
+            {
+              type: "confirm",
+              name: "confirmed",
+              message: `Save ${role.roleArn} as the default role for profile '${profileName}'?`,
+              default: false,
+            },
+          ]);
+          if (!confirmed) {
+            throw new CLIError(
+              "Login canceled. Automatic refresh needs a default role for this profile.",
+            );
+          }
+        }
 
         // Profiles wired to credential_process must not receive static keys in
         // the shared credentials file: those keys take precedence over
@@ -627,7 +647,7 @@ export const login = {
           !credentialProcess && !wiredToCredentialProcess,
         );
 
-        if ((useConfiguredRole || roles.length === 1) && credentials) {
+        if (!choseRole && credentials) {
           console.log(`Signed in to AWS role ${role.roleArn}.`);
         }
 
@@ -647,6 +667,28 @@ export const login = {
             throw new CLIError("Unable to retrieve credentials.");
           }
 
+          if (saveRole) {
+            // A second login or --configure may have changed this profile while
+            // the user was choosing a role. Check inside the config file lock.
+            await awsConfig.setProfileConfigValuesAsync(
+              profileName,
+              { azure_default_role_arn: role.roleArn },
+              (current) => {
+                if (
+                  !current ||
+                  !isDeepStrictEqual(
+                    this._applyProfileEnvironment(current),
+                    profile,
+                  )
+                ) {
+                  throw new CLIError(
+                    `Profile '${profileName}' changed during login. Retry the login to use its current settings.`,
+                  );
+                }
+              },
+            );
+            profile.azure_default_role_arn = role.roleArn;
+          }
           const cachePersisted =
             await credentialCache.setCachedCredentialsAsync(
               profileName,
@@ -669,15 +711,30 @@ export const login = {
           printCredentialsReadyMessage(profileName, credentials);
         }
       };
-      if (profile.azure_default_remember_me && !incognito) {
+      if (initialProfile.azure_default_remember_me && !incognito) {
         await withFileLock(
           paths.userDataDir || paths.chromium,
-          () => run(true),
+          // A manual login can save the default role and its cache while
+          // another process is waiting for the shared browser profile.
+          async () => run(await this._loadProfileAsync(profileName), true),
           10 * 60_000,
         );
       } else {
-        await run(false);
+        await run(initialProfile, false);
       }
+    } catch (error) {
+      if (error instanceof LoginInputRequiredError) {
+        const configure = error.recovery === "configure" ? " --configure" : "";
+        let command: string;
+        try {
+          command = buildLoginCommand(profileName) + configure;
+        } catch (quotingError) {
+          if (!(quotingError instanceof CLIError)) throw quotingError;
+          command = `az2aws${configure} with the same profile`;
+        }
+        throw new CLIError(`${error.message} Run ${command} in a terminal.`);
+      }
+      throw error;
     } finally {
       console.log = originalConsoleLog;
     }
@@ -686,7 +743,7 @@ export const login = {
   async loginAll(
     mode: string,
     disableSandbox: boolean,
-    noPrompt: boolean,
+    promptMode: LoginPromptMode,
     enableChromeNetworkService: boolean,
     awsNoVerifySsl: boolean,
     enableChromeSeamlessSso: boolean,
@@ -727,7 +784,7 @@ export const login = {
         profile,
         mode,
         disableSandbox,
-        noPrompt,
+        promptMode,
         enableChromeNetworkService,
         awsNoVerifySsl,
         enableChromeSeamlessSso,
@@ -922,7 +979,6 @@ export const login = {
         `Profile '${profileName}' is not configured properly.`,
       );
 
-    console.log(`Logging in with profile '${profileName}'...`);
     return profile;
   },
 
@@ -977,7 +1033,7 @@ export const login = {
    * @param {boolean} headless - True to hide the GUI, false to show it.
    * @param {boolean} disableSandbox - True to disable the Puppeteer sandbox.
    * @param {boolean} cliProxy - True to proxy input/output through the CLI, false to leave it in the GUI
-   * @param {bool} [noPrompt] - Enable skipping of user prompting
+   * @param {LoginPromptMode} promptMode - How to handle sign-in choices and challenges
    * @param {bool} [enableChromeNetworkService] - Enable chrome network service.
    * @param {string} [defaultUsername] - The default username
    * @param {string} [defaultPassword] - The default password
@@ -994,7 +1050,7 @@ export const login = {
     headless: boolean,
     disableSandbox: boolean,
     cliProxy: boolean,
-    noPrompt: boolean,
+    promptMode: LoginPromptMode,
     enableChromeNetworkService: boolean,
     defaultUsername: string,
     defaultPassword: string | undefined,
@@ -1004,7 +1060,7 @@ export const login = {
     disableGpu: boolean,
     incognito = false,
     allowSensitiveStateOutput = true,
-    context: { browserLockHeld?: boolean; strictNonInteractive?: boolean } = {},
+    context: { browserLockHeld?: boolean } = {},
   ): Promise<string> {
     debug("Loading login page in Chrome");
 
@@ -1020,7 +1076,7 @@ export const login = {
             headless,
             disableSandbox,
             cliProxy,
-            noPrompt,
+            promptMode,
             enableChromeNetworkService,
             defaultUsername,
             defaultPassword,
@@ -1312,12 +1368,11 @@ export const login = {
                 state.handler(
                   page,
                   selected,
-                  noPrompt,
+                  promptMode,
                   defaultUsername,
                   defaultPassword,
                   useRememberMe,
                   allowSensitiveStateOutput,
-                  context.strictNonInteractive,
                 ),
               ]);
 
@@ -1435,74 +1490,57 @@ export const login = {
   /**
    * Ask the user for the role they want to use.
    * @param {Array.<{roleArn: string, principalArn: string}>} roles - The roles to pick from
-   * @param {bool} [noPrompt] - Enable skipping of user prompting
+   * @param {LoginPromptMode} promptMode - How to select the role and duration
    * @param {string} [defaultRoleArn] - The default role ARN
    * @param {number} [defaultDurationHours] - The default session duration in hours
-   * @param {string} [nonInteractiveModeLabel] - CLI flag label to reference in
-   * non-interactive errors
-   * @returns {Promise.<{role: string, durationHours: number}>} The selected role and duration
+   * @param {boolean} managedProfile - Keep automatic refresh bound to its configured role
    * @private
    */
   async _askUserForRoleAndDurationAsync(
     roles: Role[],
-    noPrompt: boolean,
+    promptMode: LoginPromptMode,
     defaultRoleArn: string,
     defaultDurationHours: string,
-    nonInteractiveModeLabel = "--no-prompt",
+    managedProfile = false,
   ): Promise<{
     role: Role;
     durationHours: number;
+    choseRole: boolean;
   }> {
-    let role: Role | undefined;
     let durationHours = parseSessionDurationHours(defaultDurationHours) ?? 1;
     const questions: DistinctQuestion<RoleDurationAnswers>[] = [];
     if (roles.length === 0) {
       throw new CLIError("No roles found in SAML response.");
-    } else if (
-      noPrompt &&
-      defaultRoleArn &&
-      !roles.some((candidate) => candidate.roleArn === defaultRoleArn)
-    ) {
+    }
+    const configuredRole = roles.find(
+      (candidate) => candidate.roleArn === defaultRoleArn,
+    );
+    if (defaultRoleArn && !configuredRole) {
       throw new CLIError(
         "Configured default role ARN was not found in the SAML response.",
       );
-    } else if (roles.length === 1) {
-      debug("Choosing the only role in response");
-      role = roles[0];
-    } else {
-      if (noPrompt) {
-        if (!defaultRoleArn) {
-          throw new CLIError(
-            `${nonInteractiveModeLabel} requires azure_default_role_arn when multiple roles are available.`,
-          );
-        }
-
-        role = roles.find((r) => r.roleArn === defaultRoleArn);
-        if (!role) {
-          throw new CLIError(
-            "Configured default role ARN was not found in the SAML response.",
-          );
-        }
-        debug("Valid role found. No need to ask.");
-      } else {
-        debug("Asking user to choose role");
-        questions.push({
-          name: "role",
-          message: "Role:",
-          type: "select",
-          choices: roles.map((r) => r.roleArn).sort(),
-          default: defaultRoleArn,
-        });
-      }
     }
-
-    if (noPrompt) {
-      if (!defaultDurationHours) {
-        debug("No default durationHours set. Using 1 hour.");
-      } else {
-        debug("Default durationHours found. No need to ask.");
+    let role = roles.length === 1 ? roles[0] : configuredRole;
+    if (roles.length > 1 && promptMode === "prompt" && !managedProfile) {
+      role = undefined;
+    }
+    const choseRole = !role;
+    if (choseRole) {
+      if (promptMode === "no-prompt") {
+        throw new LoginInputRequiredError(
+          "Multiple AWS roles are available. Set azure_default_role_arn for unattended login.",
+          managedProfile ? "login" : "configure",
+        );
       }
-    } else {
+      questions.push({
+        name: "role",
+        message: "Role:",
+        type: "select",
+        choices: roles.map((r) => r.roleArn).sort(),
+        default: defaultRoleArn,
+      });
+    }
+    if (promptMode === "prompt") {
       questions.push({
         name: "durationHours",
         message: "Session Duration Hours (up to 12):",
@@ -1534,7 +1572,7 @@ export const login = {
       throw new Error(`Unable to find role`);
     }
 
-    return { role, durationHours };
+    return { role, durationHours, choseRole };
   },
 
   /**
