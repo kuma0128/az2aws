@@ -2,12 +2,13 @@ import http from "node:http";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { createRequire } from "node:module";
 import { paths } from "./paths";
 import { URL } from "node:url";
 import zlib from "node:zlib";
-import { describe, expect, it, vi } from "vitest";
-import puppeteer, { type Browser } from "puppeteer-core";
-import { login } from "./login";
+import { afterAll, describe, expect, it, vi } from "vitest";
+import type { Browser } from "puppeteer-core";
+import { buildPuppeteerBundle } from "../scripts/bundle.mjs";
 import { detectSystemChromeAsync } from "./systemChrome";
 
 /**
@@ -25,6 +26,21 @@ import { detectSystemChromeAsync } from "./systemChrome";
 
 const systemBrowser =
   process.env.BROWSER_CHROME_BIN || (await detectSystemChromeAsync());
+
+// Load Puppeteer exactly as distributed, outside the repository's node_modules.
+const bundleDirectory = await fs.mkdtemp(
+  path.join(os.tmpdir(), "az2aws-browser-bundle-"),
+);
+const bundlePath = path.join(bundleDirectory, "puppeteer.cjs");
+await buildPuppeteerBundle(bundlePath);
+const puppeteer = createRequire(import.meta.url)(bundlePath)
+  .default as typeof import("puppeteer-core").default;
+vi.doMock("./puppeteer", () => ({ default: puppeteer }));
+const { login } = await import("./login");
+afterAll(async () => {
+  vi.doUnmock("./puppeteer");
+  await fs.rm(bundleDirectory, { recursive: true, force: true });
+});
 
 const TENANT_ID = "e2e-tenant";
 const APP_ID_URI = "https://signin.aws.amazon.com/saml#local-e2e";
@@ -213,9 +229,13 @@ async function startAuthenticatedProxyAsync(target: string) {
     upstream.on("error", () => res.destroy());
     req.pipe(upstream);
   });
-  server.on("connect", (_req, socket) =>
-    socket.end("HTTP/1.1 502 Bad Gateway\r\n\r\n"),
-  );
+  server.on("connect", (_req, socket) => {
+    // Node hands CONNECT sockets to us without an error handler. Chrome may
+    // reset a rejected tunnel, which would otherwise surface as an unhandled
+    // `read ECONNRESET` and fail the run after every test has passed.
+    socket.on("error", () => socket.destroy());
+    socket.end("HTTP/1.1 502 Bad Gateway\r\n\r\n");
+  });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const address = server.address();
   if (!address || typeof address === "string")

@@ -20,7 +20,9 @@ Please be respectful and constructive in all interactions. We are committed to p
 
 ## Getting Started
 
-This project is written in TypeScript and uses Prettier and ESLint for code formatting. You need Node.js v24 or higher.
+This project is written in TypeScript and uses Prettier and ESLint for code formatting.
+Use Node.js 24.22.1 or later within 24.x, or 26.12.1 or later within 26.x.
+These minimum versions include the eMudhra intermediate CA compromise fix.
 
 ### Prerequisites
 
@@ -38,22 +40,16 @@ echo 'eval "$(~/.local/bin/mise activate zsh)"' >> ~/.zshrc
 
 Then restart your shell or run `source ~/.zshrc` (or the appropriate config file for your shell, such as `~/.bashrc`).
 
-3. Install Node.js v24:
+3. Install the minimum supported Node.js 24 release:
 
 ```sh
-mise use --global node@24
+mise use --global node@24.22.1
 ```
 
-4. Verify Node.js version (should return v24.x.x):
+4. Verify Node.js version (should return v24.22.1 for the command above):
 
 ```sh
 node -v
-```
-
-5. Enable pnpm via corepack:
-
-```sh
-corepack enable
 ```
 
 ### Setup
@@ -65,9 +61,11 @@ git clone git@github.com:<YOUR_GITHUB_USERNAME>/az2aws.git
 cd az2aws
 ```
 
-2. Install dependencies:
+2. Install the pnpm version declared in `package.json`, then install dependencies.
+   Node.js 26 does not bundle Corepack:
 
 ```sh
+npm install --global "$(node -p "require('./package.json').packageManager")"
 pnpm install
 ```
 
@@ -98,7 +96,7 @@ The watcher recompiles changes; it does not restart the CLI automatically.
 | Script | Description |
 |--------|-------------|
 | `pnpm start` | Build and run the CLI once |
-| `pnpm build` | Build for production |
+| `pnpm build` | Compile the CLI and bundle Puppeteer for npm |
 | `pnpm watch` | Recompile TypeScript sources when files change |
 | `pnpm test` | Run unit tests |
 | `pnpm test:coverage` | Run unit tests with coverage |
@@ -296,7 +294,7 @@ transitive action dependencies. Workflow `uses:` entries contain release tags;
 the generated lockfile records their commit SHAs and repository identities.
 
 Use the official [github/gh-actions-lock](https://github.com/github/gh-actions-lock)
-tool (this lockfile was generated with v0.1.6). When available as a GitHub CLI
+tool (this lockfile was generated with v0.2.0). When available as a GitHub CLI
 extension, regenerate and verify with:
 
 ```sh
@@ -319,13 +317,45 @@ This project uses [release-please](https://github.com/googleapis/release-please)
 
 ### npm package contents
 
-The `files` allowlist in `package.json` includes only the compiled `lib/*.js`
-files and `CHANGELOG.md`. npm also includes `package.json`, `README.md`, and
-`LICENSE` automatically. Keep runtime assets in this allowlist; local screenshots,
+The `files` allowlist includes `lib/*.js`, `lib/THIRD_PARTY_NOTICES.txt`, and
+`CHANGELOG.md`. npm also includes `package.json`, `README.md`, and `LICENSE`
+automatically. Keep runtime assets in this allowlist; local screenshots,
 credentials, package-manager caches, and development files must not be published.
 
+`pnpm build` compiles the CLI and replaces `lib/puppeteer.js` with an esbuild
+bundle of `puppeteer-core` and its dependencies. Puppeteer is a development
+dependency; the other runtime dependencies remain in `dependencies` and are
+installed normally by consumers. Keep the `lib/*.js` modules available.
+`pnpm watch` uses the source adapter and the locally installed Puppeteer, so
+run `pnpm build` before packing or publishing.
+
+`scripts/bundle.mjs` shares bundle settings and license collection with the
+SEA build. npm includes notices for the Puppeteer bundle; SEA archives include
+notices for all bundled packages and Node.js, plus the az2aws license. Missing
+license files fail the build; reviewed repository copies live in
+`scripts/licenses`. Preserve upstream notices when updating those copies.
+
 After building, inspect the package contents with `npm pack --dry-run --ignore-scripts`.
-The packaging regression test checks the allowlist against synthetic local artifacts.
+The packaging regression test checks the allowlist against synthetic local artifacts
+and loads the Puppeteer bundle outside `node_modules`. The local browser E2E
+tests also use this bundle.
+
+### Dependency trust review
+
+`pnpm-workspace.yaml` enables `trustPolicy: no-downgrade`. The one exception is
+`chromium-bidi@157.0.8090-0`: the project moved from GitHub to Chromium publishing,
+the official Puppeteer 25.19.0 release depends on it, and its npmjs.org and mirror
+tarball SHA-512 digests were compared. The release lacks the trusted-publisher
+evidence carried by earlier releases. Do not widen this exception automatically.
+
+Review trust changes when updating dependencies, including Dependabot PRs.
+Frozen-lockfile installs trust existing resolutions; they do not repeat the
+publish-metadata review. Perform a fresh resolution in a temporary directory
+with copies of `package.json` and `pnpm-workspace.yaml` (no lockfile), using the
+repository’s pnpm version and `pnpm install --lockfile-only --ignore-scripts`.
+Review any exception against the upstream release, publisher, source and tarball.
+The bundled Puppeteer dependencies are updated for users only when az2aws is
+released; their trust review and vulnerability updates belong to maintainers.
 
 ### How It Works
 

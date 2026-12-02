@@ -3,7 +3,7 @@ import crypto from "node:crypto";
 import inquirer, { type DistinctQuestion } from "inquirer";
 import zlib from "zlib";
 import { STS, STSClientConfig } from "@aws-sdk/client-sts";
-import puppeteer from "puppeteer-core";
+import puppeteer from "./puppeteer";
 import type {
   Browser,
   BrowserContext,
@@ -627,6 +627,10 @@ export const login = {
           !credentialProcess && !wiredToCredentialProcess,
         );
 
+        if ((useConfiguredRole || roles.length === 1) && credentials) {
+          console.log(`Signed in to AWS role ${role.roleArn}.`);
+        }
+
         if (credentialProcess) {
           if (!credentials) {
             throw new CLIError("Unable to retrieve credentials.");
@@ -1178,6 +1182,10 @@ export const login = {
       // Prevent redirection to AWS
       let samlResponseData;
       let hasDetectedCertificateAuth = false;
+      const proxyAuthSessions = new WeakMap<
+        HTTPRequest["client"],
+        Promise<unknown>
+      >();
       const samlResponsePromise = new Promise((resolve) => {
         page.on("request", (req: HTTPRequest) => {
           const reqURL = req.url();
@@ -1206,8 +1214,28 @@ export const login = {
             // Keep ownership until finally has awaited browser.close().
             debug("Received SAML response");
           } else {
+            let ready = Promise.resolve<unknown>(undefined);
+            if (browserProxy?.credentials) {
+              // Puppeteer enables its own auth handler for request interception.
+              // Let our separate session handle auth exclusively; otherwise Chrome
+              // can deliver the proxy challenge to Puppeteer, which has no credentials.
+              // Configure each session before continuing its first request.
+              const client = req.client;
+              const configured = proxyAuthSessions.get(client);
+              if (configured) {
+                ready = configured;
+              } else {
+                ready = client.send("Fetch.enable", {
+                  handleAuthRequests: false,
+                  patterns: [{ urlPattern: "*" }],
+                });
+                proxyAuthSessions.set(client, ready);
+              }
+            }
             handleBackgroundPromise(
-              req.continue(),
+              browserProxy?.credentials
+                ? ready.then(() => req.continue())
+                : req.continue(),
               `Failed to continue intercepted request ${redactedURL}`,
             );
           }

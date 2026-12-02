@@ -1358,6 +1358,9 @@ describe("login", () => {
         "Using AWS SAML endpoint",
         "https://signin.aws.amazon.com/saml",
       );
+      expect(console.error).toHaveBeenCalledWith(
+        `Signed in to AWS role ${role.roleArn}.`,
+      );
       expect(console.log).toHaveBeenCalledTimes(1);
       expect(
         JSON.parse(vi.mocked(console.log).mock.calls[0][0] as string),
@@ -1369,6 +1372,163 @@ describe("login", () => {
         Expiration: credentials.aws_expiration,
       });
     });
+
+    it.each([
+      {
+        noPrompt: true,
+        roleCount: 1,
+        wired: false,
+        outcome: "success",
+        showRole: true,
+      },
+      {
+        noPrompt: true,
+        roleCount: 2,
+        wired: false,
+        outcome: "success",
+        showRole: true,
+      },
+      {
+        noPrompt: false,
+        roleCount: 1,
+        wired: false,
+        outcome: "success",
+        showRole: true,
+      },
+      {
+        noPrompt: false,
+        roleCount: 2,
+        wired: false,
+        outcome: "success",
+        showRole: false,
+      },
+      {
+        noPrompt: false,
+        roleCount: 2,
+        wired: true,
+        outcome: "success",
+        showRole: true,
+      },
+      {
+        noPrompt: true,
+        roleCount: 1,
+        wired: false,
+        outcome: "missing",
+        showRole: false,
+      },
+      {
+        noPrompt: true,
+        roleCount: 1,
+        wired: false,
+        outcome: "failure",
+        showRole: false,
+      },
+      {
+        noPrompt: false,
+        roleCount: 1,
+        wired: false,
+        outcome: "missing",
+        showRole: false,
+      },
+      {
+        noPrompt: false,
+        roleCount: 1,
+        wired: false,
+        outcome: "failure",
+        showRole: false,
+      },
+      {
+        noPrompt: false,
+        roleCount: 2,
+        wired: true,
+        outcome: "missing",
+        showRole: false,
+      },
+      {
+        noPrompt: false,
+        roleCount: 2,
+        wired: true,
+        outcome: "failure",
+        showRole: false,
+      },
+    ])(
+      "reports an automatically selected role after SSO: $outcome, noPrompt=$noPrompt, roles=$roleCount, wired=$wired",
+      async ({ noPrompt, roleCount, wired, outcome, showRole }) => {
+        vi.mocked(awsConfig.getProfileConfigAsync).mockResolvedValue({
+          ...profile,
+          azure_default_role_arn: role.roleArn,
+          ...(wired
+            ? {
+                credential_process:
+                  "az2aws --profile default --credential-process",
+              }
+            : {}),
+        });
+        vi.mocked(credentialCache.setCachedCredentialsAsync).mockResolvedValue(
+          true,
+        );
+        vi.spyOn(login, "_performLoginAsync").mockResolvedValue("saml");
+        vi.spyOn(login, "_parseRolesFromSamlResponse").mockReturnValue(
+          roleCount === 1
+            ? [role]
+            : [
+                {
+                  ...role,
+                  roleArn: "arn:aws:iam::123456789012:role/OtherRole",
+                },
+                role,
+              ],
+        );
+        vi.mocked(inquirer.prompt).mockResolvedValue({
+          role: role.roleArn,
+          durationHours: "1",
+        });
+        const assumeRole = vi.spyOn(login, "_assumeRoleAsync");
+        if (outcome === "failure")
+          assumeRole.mockRejectedValue(new Error("STS rejected login"));
+        else
+          assumeRole.mockResolvedValue(
+            outcome === "success" ? credentials : undefined,
+          );
+
+        const result = login.loginAsync(
+          "default",
+          "cli",
+          true,
+          noPrompt,
+          false,
+          false,
+          false,
+          false,
+          false,
+        );
+        if (outcome === "failure")
+          await expect(result).rejects.toThrow("STS rejected login");
+        else if (outcome === "missing" && wired)
+          await expect(result).rejects.toThrow(
+            "Unable to retrieve credentials.",
+          );
+        else await result;
+
+        if (noPrompt || wired) {
+          expect(inquirer.prompt).not.toHaveBeenCalled();
+        } else {
+          expect(inquirer.prompt).toHaveBeenCalledWith(
+            roleCount === 1
+              ? [expect.objectContaining({ name: "durationHours" })]
+              : [
+                  expect.objectContaining({ name: "role" }),
+                  expect.objectContaining({ name: "durationHours" }),
+                ],
+          );
+        }
+
+        const message = `Signed in to AWS role ${role.roleArn}.`;
+        if (showRole) expect(console.log).toHaveBeenCalledWith(message);
+        else expect(console.log).not.toHaveBeenCalledWith(message);
+        expect(console.error).not.toHaveBeenCalledWith(message);
+      },
+    );
 
     it("should mention credential-process when a default role ARN is required", async () => {
       vi.mocked(awsConfig.getProfileConfigAsync).mockResolvedValue({
@@ -1439,6 +1599,9 @@ describe("login", () => {
       ).toHaveBeenCalledWith("default", profile);
       expect(credentialCache.setCachedCredentialsAsync).not.toHaveBeenCalled();
       expect(console.log).toHaveBeenCalledTimes(1);
+      expect(console.error).not.toHaveBeenCalledWith(
+        `Signed in to AWS role ${role.roleArn}.`,
+      );
       expect(
         JSON.parse(vi.mocked(console.log).mock.calls[0][0] as string),
       ).toEqual({

@@ -34,7 +34,7 @@ Firefox and Safari are not supported.
   - [Standalone binary](#standalone-binary)
   - [npm](#npm)
   - [Docker](#docker)
-  - [Snap](#snap)
+  - [Migrating from Snap](#migrating-from-snap)
 - [Command Options](#command-options)
 - [Usage](#usage)
   - [Configuration](#configuration)
@@ -88,12 +88,29 @@ Linux, macOS, and Windows:
 Assets follow the pattern `az2aws-{linux,darwin}-{x64,arm64}.tar.gz` and
 `az2aws-windows-x64.zip`, each with a matching `.sha256` checksum file. A
 Chromium-based browser must still be installed (see the note at the top).
+Archives also include `LICENSE` and `THIRD_PARTY_NOTICES.txt` for az2aws, its
+bundled dependencies, and Node.js.
 
 ### npm
 
-Install [Node.js](https://nodejs.org/) v24 or higher, then install az2aws:
+Install [Node.js](https://nodejs.org/) 24.22.1 or later within 24.x, or
+26.12.1 or later within 26.x, then install az2aws:
 
     npm install -g az2aws
+
+These minimum versions include the fix for the
+[eMudhra intermediate CA compromise](https://github.com/nodejs/node/pull/66871).
+Other Node.js major versions are not supported. npm may only warn about an
+unsupported Node.js version; update the runtime before using az2aws.
+Standalone executables bundle Node.js, so updating your system's Node.js does
+not update an existing executable. Install a release rebuilt with a patched
+runtime. Keep your Chromium-based browser up to date as well.
+
+The npm package includes Puppeteer and its dependencies as a prebuilt JavaScript
+bundle. Other runtime dependencies are installed normally. No browser is
+downloaded; Node.js and an installed Chromium-based browser are still required.
+Bundled dependency updates arrive with new az2aws releases. Their license texts
+are included in `lib/THIRD_PARTY_NOTICES.txt`.
 
 #### Linux Notes
 
@@ -137,12 +154,12 @@ You can also install the docker-launch.sh script to your PATH:
 
 > **Security Note:** Always download from a specific release tag (not `main`) and review the script before installing.
 
-### Snap
+### Migrating from Snap
 
-The [Snap Store](https://snapcraft.io/az2aws) remains available for existing
-v1 installations, but az2aws v2 and later are not published there. v2 drives
-an installed Chromium-based browser, which is not accessible from the current
-strictly confined Snap. Use npm or Docker for current releases.
+Snap distribution was retired in az2aws v2, and this repository no longer
+includes a Snap build configuration. v2 drives an installed Chromium-based
+browser, which is not accessible from the old strictly confined Snap.
+Use npm, Docker, or a standalone binary for current releases.
 
 The v1 update notifier may report a newer npm release; `snap refresh` cannot
 install v2. Migrate with `npm install -g az2aws`, verify the npm installation,
@@ -212,6 +229,21 @@ passwords:
 
     az2aws
     az2aws --profile foo
+
+After a successful SSO login, az2aws prints the assumed role ARN whenever role
+selection is skipped: with `--no-prompt`, when only one role is available, or
+when the profile is wired to az2aws through `credential_process`. Choosing a role
+interactively does not print an additional role message.
+For example, the command above adds this line when profile
+`foo` assumes the `ReadOnly` role in account `123456789012`:
+
+```text
+Signed in to AWS role arn:aws:iam::123456789012:role/ReadOnly.
+```
+
+In `--credential-process` mode, this message goes to stderr so stdout remains
+valid credentials JSON. Serving cached credentials does not perform SSO or
+print a new login message. Failed logins do not print the success message.
 
 `--incognito` starts the login flow in a fresh incognito browser context. This
 helps avoid reusing an existing browser session, and it overrides any saved
