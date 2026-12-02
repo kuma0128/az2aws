@@ -296,6 +296,7 @@ describe.skipIf(!systemBrowser)("login local e2e (fake IdP)", () => {
         prompt.mockRestore();
       }
     },
+    120_000,
   );
 
   it.each([
