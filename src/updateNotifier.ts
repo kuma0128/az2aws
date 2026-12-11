@@ -13,7 +13,7 @@ const ANSI_RESET = "\u001b[0m";
 const CONFIG_DIR_MODE = 0o700;
 const CACHE_FILE_MODE = 0o600;
 
-type InstallMethod = "mise" | "mise-ubi" | "snap" | "binary" | "unknown";
+type InstallMethod = "mise" | "mise-binary" | "snap" | "binary" | "unknown";
 
 interface CacheData {
   latestVersion: string;
@@ -134,9 +134,9 @@ function detectInstallMethod(
 
   // Single-executable builds are distributed through GitHub Releases (npm
   // versions and release tags always match, so the npm registry stays the
-  // version source). The mise ubi backend installs those same binaries.
+  // version source). The mise GitHub backend installs those same binaries.
   if (isSea()) {
-    return installedViaMise ? "mise-ubi" : "binary";
+    return installedViaMise ? "mise-binary" : "binary";
   }
 
   if (installedViaMise) {
@@ -154,9 +154,9 @@ function getForcedLatestVersion(env: NodeJS.ProcessEnv): string | null {
 function getUpdateInstructions(installMethod: InstallMethod): string {
   switch (installMethod) {
     case "mise":
-      return `Run: mise use -g npm:${PACKAGE_NAME}`;
-    case "mise-ubi":
-      return `Run: mise use -g ubi:kuma0128/${PACKAGE_NAME}`;
+      return `Run: mise use -g npm:${PACKAGE_NAME}@latest`;
+    case "mise-binary":
+      return `Run: mise use -g github:kuma0128/${PACKAGE_NAME}@latest`;
     case "snap":
       return [
         "The Snap channel remains on az2aws v1 and cannot install this update.",
