@@ -503,7 +503,6 @@ export const login = {
     mode: string,
     disableSandbox: boolean,
     noPrompt: boolean,
-    enableChromeNetworkService: boolean,
     awsNoVerifySsl: boolean,
     enableChromeSeamlessSso: boolean,
     noDisableExtensions: boolean,
@@ -588,7 +587,6 @@ export const login = {
           disableSandbox,
           cliProxy || credentialProcess,
           effectiveNoPrompt,
-          enableChromeNetworkService,
           profile.azure_default_username,
           profile.azure_default_password,
           enableChromeSeamlessSso,
@@ -693,7 +691,6 @@ export const login = {
     mode: string,
     disableSandbox: boolean,
     noPrompt: boolean,
-    enableChromeNetworkService: boolean,
     awsNoVerifySsl: boolean,
     enableChromeSeamlessSso: boolean,
     forceRefresh: boolean,
@@ -735,7 +732,6 @@ export const login = {
         mode,
         disableSandbox,
         noPrompt,
-        enableChromeNetworkService,
         awsNoVerifySsl,
         enableChromeSeamlessSso,
         noDisableExtensions,
@@ -988,7 +984,6 @@ export const login = {
    * @param {boolean} disableSandbox - True to disable the Puppeteer sandbox.
    * @param {boolean} cliProxy - True to proxy input/output through the CLI, false to leave it in the GUI
    * @param {bool} [noPrompt] - Enable skipping of user prompting
-   * @param {bool} [enableChromeNetworkService] - Enable chrome network service.
    * @param {string} [defaultUsername] - The default username
    * @param {string} [defaultPassword] - The default password
    * @param {bool} [enableChromeSeamlessSso] - chrome seamless SSO
@@ -1005,7 +1000,6 @@ export const login = {
     disableSandbox: boolean,
     cliProxy: boolean,
     noPrompt: boolean,
-    enableChromeNetworkService: boolean,
     defaultUsername: string,
     defaultPassword: string | undefined,
     enableChromeSeamlessSso: boolean,
@@ -1035,7 +1029,6 @@ export const login = {
             disableSandbox,
             cliProxy,
             noPrompt,
-            enableChromeNetworkService,
             defaultUsername,
             defaultPassword,
             enableChromeSeamlessSso,
@@ -1062,8 +1055,6 @@ export const login = {
               `--window-size=${WIDTH},${HEIGHT}`,
             ];
       if (disableSandbox) args.push("--no-sandbox");
-      if (enableChromeNetworkService)
-        args.push("--enable-features=NetworkService");
       if (enableChromeSeamlessSso)
         args.push(
           `--auth-server-whitelist=${AZURE_AD_SSO}`,

@@ -299,7 +299,6 @@ describe.skipIf(!systemBrowser)("login local e2e (fake IdP)", () => {
           true, // disableSandbox: CI containers restrict user namespaces
           true, // cliProxy: drive the pages through the state machine
           true, // noPrompt
-          false, // enableChromeNetworkService
           USERNAME,
           PASSWORD,
           false, // enableChromeSeamlessSso
@@ -381,7 +380,6 @@ describe.skipIf(!systemBrowser)("login local e2e (fake IdP)", () => {
           true,
           true,
           true,
-          false,
           USERNAME,
           PASSWORD,
           false,

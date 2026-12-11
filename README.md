@@ -176,7 +176,6 @@ then remove the old package with `sudo snap remove az2aws`.
 | `--mode (-m) <mode>`              | `cli` (default), `gui`, or `debug`                       |
 | `--no-sandbox`                    | Disable Puppeteer sandbox (needed on Linux)              |
 | `--no-prompt`                     | Skip prompts, use defaults                               |
-| `--enable-chrome-network-service` | Enable Network Service (for 3XX redirects)               |
 | `--no-verify-ssl`                 | Disable AWS SSL verification                             |
 | `--enable-chrome-seamless-sso`    | Enable Microsoft Entra Seamless SSO                      |
 | `--no-disable-extensions`         | Keep browser extensions enabled                          |

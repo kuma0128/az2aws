@@ -1075,7 +1075,6 @@ describe("login", () => {
         false,
         false,
         false,
-        false,
       );
 
       expect(console.log).toHaveBeenCalledWith(
@@ -1100,7 +1099,6 @@ describe("login", () => {
         "cli",
         true,
         true,
-        false,
         false,
         false,
         false,
@@ -1132,7 +1130,6 @@ describe("login", () => {
         "cli",
         true,
         true,
-        false,
         false,
         false,
         false,
@@ -1193,10 +1190,9 @@ describe("login", () => {
         false,
         false,
         false,
-        false,
         "chosen.png",
       );
-      const context = vi.mocked(login._performLoginAsync).mock.calls[0][14];
+      const context = vi.mocked(login._performLoginAsync).mock.calls[0][13];
       expect(context).toMatchObject({ screenshotOnError: "chosen.png" });
     });
 
@@ -1217,7 +1213,6 @@ describe("login", () => {
           "invalid-mode",
           true,
           true,
-          false,
           false,
           false,
           false,
@@ -1244,7 +1239,6 @@ describe("login", () => {
         "cli",
         true,
         true,
-        false,
         false,
         false,
         false,
@@ -1279,7 +1273,6 @@ describe("login", () => {
         false,
         false,
         false,
-        false,
       );
 
       expect(console.log).toHaveBeenCalledWith(
@@ -1304,7 +1297,6 @@ describe("login", () => {
         "cli",
         true,
         true,
-        false,
         false,
         false,
         false,
@@ -1374,7 +1366,6 @@ describe("login", () => {
         "default",
         "cli",
         true,
-        false,
         false,
         false,
         false,
@@ -1534,7 +1525,6 @@ describe("login", () => {
           false,
           false,
           false,
-          false,
         );
         if (outcome === "failure")
           await expect(result).rejects.toThrow("STS rejected login");
@@ -1595,7 +1585,6 @@ describe("login", () => {
           false,
           false,
           false,
-          false,
           true,
         )
         .catch((e: unknown) => e);
@@ -1617,7 +1606,6 @@ describe("login", () => {
         "default",
         "cli",
         true,
-        false,
         false,
         false,
         false,
@@ -1677,7 +1665,6 @@ describe("login", () => {
         false,
         false,
         false,
-        false,
         true,
       );
       expect(browser).not.toHaveBeenCalled();
@@ -1697,7 +1684,6 @@ describe("login", () => {
           "default",
           "invalid-mode",
           true,
-          false,
           false,
           false,
           false,
@@ -1737,7 +1723,6 @@ describe("login", () => {
         false,
         false,
         false,
-        false,
         true,
         true,
       );
@@ -1764,7 +1749,6 @@ describe("login", () => {
         "default",
         "cli",
         true,
-        false,
         false,
         false,
         false,
@@ -1846,7 +1830,6 @@ describe("login", () => {
         false,
         false,
         false,
-        false,
       );
 
       expect(assumeRoleSpy.mock.calls[0][6]).toBe(false);
@@ -1877,7 +1860,6 @@ describe("login", () => {
           "default",
           "cli",
           true,
-          false,
           false,
           false,
           false,
@@ -1916,7 +1898,6 @@ describe("login", () => {
           false,
           false,
           false,
-          false,
         ),
       ).rejects.toThrow("Unable to persist the credential cache");
       expect(awsConfig.removeProfileCredentialsAsync).not.toHaveBeenCalled();
@@ -1941,7 +1922,6 @@ describe("login", () => {
         "default",
         "cli",
         true,
-        false,
         false,
         false,
         false,
@@ -2046,14 +2026,13 @@ describe("login", () => {
         true,
         false,
         false,
-        false,
         true,
         false,
         false,
         false,
         "chosen.png",
       );
-      expect(loginAsyncSpy.mock.calls[0][12]).toBe("chosen.png");
+      expect(loginAsyncSpy.mock.calls[0][11]).toBe("chosen.png");
     });
 
     it("should not call loginAsync when no profiles are configured", async () => {
@@ -2066,7 +2045,6 @@ describe("login", () => {
         "cli",
         true,
         true,
-        false,
         false,
         false,
         false,
@@ -2094,7 +2072,6 @@ describe("login", () => {
         true,
         false,
         false,
-        false,
         true, // forceRefresh
         false,
         false,
@@ -2116,7 +2093,6 @@ describe("login", () => {
         false,
         false,
         false,
-        false,
         undefined,
       );
       expect(loginAsyncSpy).toHaveBeenCalledWith(
@@ -2124,7 +2100,6 @@ describe("login", () => {
         "cli",
         true,
         true,
-        false,
         false,
         false,
         false,
@@ -2156,7 +2131,6 @@ describe("login", () => {
         true,
         false,
         false,
-        false,
         false, // forceRefresh
         false,
         false,
@@ -2176,7 +2150,6 @@ describe("login", () => {
         false,
         false,
         false,
-        false,
         undefined,
       );
       expect(loginAsyncSpy).toHaveBeenCalledWith(
@@ -2184,7 +2157,6 @@ describe("login", () => {
         "cli",
         true,
         true,
-        false,
         false,
         false,
         false,
@@ -2212,7 +2184,6 @@ describe("login", () => {
         true,
         false,
         false,
-        false,
         false, // forceRefresh
         false,
         false,
@@ -2231,18 +2202,7 @@ describe("login", () => {
       vi.spyOn(login, "loginAsync").mockRejectedValue(loginError);
 
       const error = await login
-        .loginAll(
-          "cli",
-          true,
-          true,
-          false,
-          false,
-          false,
-          true,
-          false,
-          false,
-          false,
-        )
+        .loginAll("cli", true, true, false, false, true, false, false, false)
         .catch((e: unknown) => e);
 
       expect(error).toBe(loginError);
@@ -2262,18 +2222,7 @@ describe("login", () => {
         .mockResolvedValue(undefined);
 
       const error = await login
-        .loginAll(
-          "cli",
-          true,
-          true,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false,
-        )
+        .loginAll("cli", true, true, false, false, false, false, false, false)
         .catch((e: unknown) => e);
 
       expect(error).toBe(expireError);
@@ -2300,7 +2249,6 @@ describe("login", () => {
         false,
         false,
         false,
-        false,
       );
 
       expect(awsConfig.getAz2awsProfileNames).toHaveBeenCalled();
@@ -2310,7 +2258,6 @@ describe("login", () => {
         "cli",
         true,
         true,
-        false,
         false,
         false,
         false,
@@ -2373,7 +2320,6 @@ describe("login", () => {
         false,
         false,
         false,
-        false,
       );
 
       expect(loginAsyncSpy).toHaveBeenCalledTimes(1);
@@ -2394,7 +2340,6 @@ describe("login", () => {
         "cli",
         true,
         true,
-        false,
         false,
         false,
         false,
@@ -2430,7 +2375,6 @@ describe("login", () => {
         false,
         false,
         false,
-        false,
       );
 
       expect(credentialCache.isCacheFreshAsync).not.toHaveBeenCalled();
@@ -2456,7 +2400,6 @@ describe("login", () => {
         "cli",
         true,
         true,
-        false,
         false,
         false,
         false,
@@ -2495,7 +2438,6 @@ describe("login", () => {
         "cli",
         true,
         true,
-        false,
         false,
         false,
         false,
@@ -3012,7 +2954,6 @@ describe("login", () => {
           false, // disableSandbox
           false, // cliProxy
           false, // noPrompt
-          false, // enableChromeNetworkService
           "", // defaultUsername
           undefined, // defaultPassword
           false, // enableChromeSeamlessSso
@@ -3044,7 +2985,6 @@ describe("login", () => {
         await login._performLoginAsync(
           "https://login.example.com",
           true,
-          false,
           false,
           false,
           false,
@@ -3084,7 +3024,6 @@ describe("login", () => {
           false,
           false,
           false,
-          false,
           "",
           undefined,
           false,
@@ -3120,7 +3059,6 @@ describe("login", () => {
           false,
           false,
           false,
-          false,
           "",
           undefined,
           false,
@@ -3152,7 +3090,6 @@ describe("login", () => {
           false,
           false,
           false,
-          false,
           "",
           undefined,
           false,
@@ -3178,7 +3115,6 @@ describe("login", () => {
       const error = await login
         ._performLoginAsync(
           "https://login.example.com",
-          false,
           false,
           false,
           false,
@@ -3215,7 +3151,6 @@ describe("login", () => {
           false,
           false,
           false,
-          false,
           "",
           undefined,
           false,
@@ -3244,7 +3179,6 @@ describe("login", () => {
           false,
           false,
           false,
-          false,
           "",
           undefined,
           false,
@@ -3266,7 +3200,6 @@ describe("login", () => {
         await login._performLoginAsync(
           "https://login.example.com",
           true, // headless
-          false,
           false,
           false,
           false,
@@ -3312,7 +3245,6 @@ describe("login", () => {
           false,
           false,
           false,
-          false,
           "",
           undefined,
           false,
@@ -3336,7 +3268,6 @@ describe("login", () => {
         await login._performLoginAsync(
           "https://login.example.com",
           false, // headless
-          false,
           false,
           false,
           false,
@@ -3366,7 +3297,6 @@ describe("login", () => {
         await login._performLoginAsync(
           "https://login.example.com",
           true,
-          false,
           false,
           false,
           false,
@@ -3402,7 +3332,6 @@ describe("login", () => {
           false,
           false,
           false,
-          false,
           "",
           undefined,
           true, // enableChromeSeamlessSso
@@ -3432,7 +3361,6 @@ describe("login", () => {
           false,
           false,
           false,
-          false,
           "",
           undefined,
           false,
@@ -3458,7 +3386,6 @@ describe("login", () => {
         await login._performLoginAsync(
           "https://login.example.com",
           true,
-          false,
           false,
           false,
           false,
@@ -3491,7 +3418,6 @@ describe("login", () => {
           false,
           false,
           false,
-          false,
           "",
           undefined,
           false,
@@ -3519,7 +3445,6 @@ describe("login", () => {
           true, // disableSandbox
           false,
           false,
-          false,
           "",
           undefined,
           false,
@@ -3538,39 +3463,11 @@ describe("login", () => {
       );
     });
 
-    it("should include --enable-features=NetworkService when enableChromeNetworkService=true", async () => {
-      try {
-        await login._performLoginAsync(
-          "https://login.example.com",
-          true,
-          false,
-          false,
-          false,
-          true, // enableChromeNetworkService
-          "",
-          undefined,
-          false,
-          false,
-          false,
-          false,
-        );
-      } catch {
-        // Expected to throw
-      }
-
-      expect(capturedLaunchArgs).toEqual(
-        expect.objectContaining({
-          args: expect.arrayContaining(["--enable-features=NetworkService"]),
-        }),
-      );
-    });
-
     it("should set ignoreDefaultArgs with --disable-extensions when noDisableExtensions=true", async () => {
       try {
         await login._performLoginAsync(
           "https://login.example.com",
           true,
-          false,
           false,
           false,
           false,
@@ -3597,7 +3494,6 @@ describe("login", () => {
         await login._performLoginAsync(
           "https://login.example.com",
           true,
-          false,
           false,
           false,
           false,
@@ -3630,7 +3526,6 @@ describe("login", () => {
           false,
           false,
           false,
-          false,
           "",
           undefined,
           false,
@@ -3654,7 +3549,6 @@ describe("login", () => {
         await login._performLoginAsync(
           "https://login.example.com",
           false, // headless=false
-          false,
           false,
           false,
           false,
@@ -3684,7 +3578,6 @@ describe("login", () => {
         await login._performLoginAsync(
           "https://login.example.com",
           false, // headless=false
-          false,
           false,
           false,
           false,
@@ -3719,7 +3612,6 @@ describe("login", () => {
         await login._performLoginAsync(
           "https://login.example.com",
           true,
-          false,
           false,
           false,
           false,
@@ -3801,7 +3693,6 @@ describe("login", () => {
         false, // headless=false
         false,
         false, // cliProxy=false
-        false,
         false,
         "",
         undefined,
@@ -3886,7 +3777,6 @@ describe("login", () => {
             true,
             false,
             true,
-            false,
             false,
             "",
             undefined,
@@ -3984,7 +3874,6 @@ describe("login", () => {
           false,
           true, // cliProxy
           false,
-          false,
           "",
           undefined,
           false,
@@ -4056,7 +3945,6 @@ describe("login", () => {
           false,
           true,
           false,
-          false,
           "",
           undefined,
           false,
@@ -4125,7 +4013,6 @@ describe("login", () => {
           false,
           true,
           false,
-          false,
           "",
           undefined,
           false,
@@ -4153,7 +4040,6 @@ describe("login", () => {
           false,
           false,
           false,
-          false,
           "",
           undefined,
           false,
@@ -4177,7 +4063,6 @@ describe("login", () => {
         ._performLoginAsync(
           "https://login.example.com",
           true,
-          false,
           false,
           false,
           false,
@@ -4215,7 +4100,6 @@ describe("login", () => {
           false,
           false,
           false,
-          false,
           "",
           undefined,
           false,
@@ -4248,7 +4132,6 @@ describe("login", () => {
         ._performLoginAsync(
           "https://login.example.com",
           true,
-          false,
           false,
           false,
           false,
@@ -4337,7 +4220,6 @@ describe("login", () => {
         false,
         false, // cliProxy=false, so it waits for samlResponsePromise
         false,
-        false,
         "",
         undefined,
         false,
@@ -4371,7 +4253,6 @@ describe("login", () => {
       const promise = login._performLoginAsync(
         "https://login.example.com",
         true,
-        false,
         false,
         false,
         false,
@@ -4410,7 +4291,6 @@ describe("login", () => {
         false,
         false,
         false,
-        false,
         "",
         undefined,
         false,
@@ -4442,7 +4322,6 @@ describe("login", () => {
       const promise = login._performLoginAsync(
         "https://login.example.com",
         true,
-        false,
         false,
         false,
         false,
@@ -4496,7 +4375,6 @@ describe("login", () => {
           false,
           false,
           false,
-          false,
           "",
           undefined,
           false,
@@ -4530,7 +4408,6 @@ describe("login", () => {
       const promise = login._performLoginAsync(
         "https://login.example.com",
         true,
-        false,
         false,
         false,
         false,
@@ -4569,7 +4446,6 @@ describe("login", () => {
       const promise = login._performLoginAsync(
         "https://login.example.com",
         true,
-        false,
         false,
         false,
         false,
@@ -4678,7 +4554,6 @@ describe("login", () => {
             false,
             true, // cliProxy=true
             false,
-            false,
             "",
             undefined,
             false,
@@ -4722,7 +4597,6 @@ describe("login", () => {
             true,
             false,
             true,
-            false,
             false,
             "",
             undefined,
@@ -4779,7 +4653,6 @@ describe("login", () => {
           false,
           true,
           false,
-          false,
           "",
           undefined,
           false,
@@ -4811,7 +4684,6 @@ describe("login", () => {
           false,
           true,
           false,
-          false,
           "",
           undefined,
           false,
@@ -4838,7 +4710,6 @@ describe("login", () => {
           true,
           false,
           true,
-          false,
           false,
           "",
           undefined,
@@ -4885,7 +4756,6 @@ describe("login", () => {
           false,
           true, // cliProxy=true
           false,
-          false,
           "",
           undefined,
           false,
@@ -4918,7 +4788,6 @@ describe("login", () => {
           true,
           false,
           true, // cliProxy=true
-          false,
           false,
           "",
           undefined,
@@ -5024,7 +4893,6 @@ describe("login", () => {
         false,
         false, // cliProxy=false
         false,
-        false,
         "",
         undefined,
         false,
@@ -5091,7 +4959,6 @@ describe("login", () => {
         false,
         false, // cliProxy=false
         false,
-        false,
         "",
         undefined,
         false,
@@ -5153,7 +5020,6 @@ describe("login", () => {
         false,
         false,
         false,
-        false,
         "",
         undefined,
         false,
@@ -5198,7 +5064,6 @@ describe("login", () => {
         false,
         false,
         false,
-        false,
         "",
         undefined,
         false,
@@ -5231,7 +5096,6 @@ describe("login", () => {
       const promise = login._performLoginAsync(
         "https://login.example.com",
         true,
-        false,
         false,
         false,
         false,
@@ -5286,17 +5150,7 @@ describe("login", () => {
       vi.spyOn(login, "_performLoginAsync").mockRejectedValue(loginError);
 
       const error = await login
-        .loginAsync(
-          "default",
-          "cli",
-          true,
-          true,
-          false,
-          false,
-          false,
-          false,
-          false,
-        )
+        .loginAsync("default", "cli", true, true, false, false, false, false)
         .catch((e: unknown) => e);
 
       expect(error).toBe(loginError);
@@ -5333,17 +5187,7 @@ describe("login", () => {
       vi.spyOn(login, "_assumeRoleAsync").mockRejectedValue(assumeRoleError);
 
       const error = await login
-        .loginAsync(
-          "default",
-          "cli",
-          true,
-          true,
-          false,
-          false,
-          false,
-          false,
-          false,
-        )
+        .loginAsync("default", "cli", true, true, false, false, false, false)
         .catch((e: unknown) => e);
 
       expect(error).toBe(assumeRoleError);

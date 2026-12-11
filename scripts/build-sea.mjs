@@ -261,12 +261,20 @@ if (target === hostTarget) {
     stdio: "inherit",
   });
   const credentialOutput = JSON.parse(
-    execFileSync(outPath, ["--profile=binary smoke", "--credential-process"], {
-      env: smokeEnv,
-      encoding: "utf8",
-      timeout: 20000,
-      stdio: ["ignore", "pipe", "pipe"],
-    }),
+    execFileSync(
+      outPath,
+      [
+        "--profile=binary smoke",
+        "--credential-process",
+        "--enable-chrome-network-service",
+      ],
+      {
+        env: smokeEnv,
+        encoding: "utf8",
+        timeout: 20000,
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    ),
   );
   if (
     credentialOutput.Version !== 1 ||
