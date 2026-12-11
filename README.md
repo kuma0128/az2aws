@@ -25,7 +25,7 @@ Firefox and Safari are not supported.
 > alias aa='az2aws'
 > ```
 >
-> Your fingers will thank you. Your keyboard will thank you. Your coworkers will stop hearing you swear.
+> Your fingers will thank you. Your keyboard will thank you.
 
 ## Contents
 
@@ -70,7 +70,7 @@ Activate mise in your shell:
 Install az2aws:
 
     # Standalone binary from GitHub Releases (no Node.js required)
-    mise use -g ubi:kuma0128/az2aws
+    mise use -g github:kuma0128/az2aws
 
     # Or the npm package (requires Node.js)
     mise use -g npm:az2aws
@@ -223,12 +223,12 @@ then remove the old package with `sudo snap remove az2aws`.
 | `--mode (-m) <mode>`              | `cli` (default), `gui`, or `debug`                       |
 | `--no-sandbox`                    | Disable the browser sandbox when the environment requires it |
 | `--no-prompt`                     | Skip prompts, use defaults                               |
-| `--enable-chrome-network-service` | Enable Network Service (for 3XX redirects)               |
 | `--no-verify-ssl`                 | Disable AWS SSL verification                             |
 | `--enable-chrome-seamless-sso`    | Enable Microsoft Entra Seamless SSO                      |
 | `--no-disable-extensions`         | Keep browser extensions enabled                          |
 | `--disable-gpu`                   | Disable GPU acceleration                                 |
 | `--incognito`                     | Open the login flow in an incognito browser context      |
+| `--screenshot-on-error <path>`    | Opt in to saving an unrecognized login page as a new PNG (disabled in CI) |
 | `--credential-process`            | Output credentials for AWS CLI credential_process        |
 | `--version (-v)`                  | Show version number                                      |
 
@@ -481,7 +481,17 @@ If you see "Unable to recognize page state!", Azure's login pages may have
 changed. Try:
 
 - `--mode gui` or `--mode debug`
-- Filing an issue with the screenshot (`az2aws-unrecognized-state.png`) to help maintainers update selectors
+- For CLI/debug mode, explicitly capture the unrecognized page with
+  `az2aws --screenshot-on-error /private/directory/login-error.png`
+
+Screenshots are never saved by default, including in debug mode. The option
+captures only an unrecognized page timeout; it does not capture every login
+failure. Choose a private, non-synced directory and a new filename. Existing
+files and symbolic links are refused, and files are created with `0600`
+permissions on POSIX systems. On Windows, restrict access using the directory's
+ACL. Capture remains disabled when `CI` or `GITHUB_ACTIONS` is nonempty, even
+with the option. Inspect and redact any email addresses or other sensitive
+information before attaching an image to an issue.
 
 ## Automation
 

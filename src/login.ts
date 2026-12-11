@@ -22,6 +22,7 @@ import { credentialCache } from "./credentialCache";
 import { isAz2awsCredentialProcess } from "./credentialProcess";
 import { paths } from "./paths";
 import { withFileLock } from "./fileLock";
+import { saveErrorScreenshotAsync } from "./errorScreenshot";
 import fs from "fs/promises";
 import os from "os";
 import path from "path";
@@ -502,7 +503,6 @@ export const login = {
     mode: string,
     disableSandbox: boolean,
     noPrompt: boolean,
-    enableChromeNetworkService: boolean,
     awsNoVerifySsl: boolean,
     enableChromeSeamlessSso: boolean,
     noDisableExtensions: boolean,
@@ -510,6 +510,7 @@ export const login = {
     incognito = false,
     credentialProcess = false,
     forceRefresh = false,
+    screenshotOnError?: string,
   ): Promise<void> {
     const originalConsoleLog = console.log;
     const effectiveNoPrompt = credentialProcess ? true : noPrompt;
@@ -586,7 +587,6 @@ export const login = {
           disableSandbox,
           cliProxy || credentialProcess,
           effectiveNoPrompt,
-          enableChromeNetworkService,
           profile.azure_default_username,
           profile.azure_default_password,
           enableChromeSeamlessSso,
@@ -595,7 +595,11 @@ export const login = {
           disableGpu,
           incognito,
           allowSensitiveOutput,
-          { browserLockHeld, strictNonInteractive: credentialProcess },
+          {
+            browserLockHeld,
+            strictNonInteractive: credentialProcess,
+            screenshotOnError,
+          },
         );
         const roles = this._parseRolesFromSamlResponse(samlResponse);
         const useConfiguredRole = effectiveNoPrompt || wiredToCredentialProcess;
@@ -687,13 +691,13 @@ export const login = {
     mode: string,
     disableSandbox: boolean,
     noPrompt: boolean,
-    enableChromeNetworkService: boolean,
     awsNoVerifySsl: boolean,
     enableChromeSeamlessSso: boolean,
     forceRefresh: boolean,
     noDisableExtensions: boolean,
     disableGpu: boolean,
     incognito = false,
+    screenshotOnError?: string,
   ): Promise<void> {
     const profiles = await awsConfig.getAz2awsProfileNames();
 
@@ -728,12 +732,14 @@ export const login = {
         mode,
         disableSandbox,
         noPrompt,
-        enableChromeNetworkService,
         awsNoVerifySsl,
         enableChromeSeamlessSso,
         noDisableExtensions,
         disableGpu,
         incognito,
+        false,
+        false,
+        screenshotOnError,
       );
     }
   },
@@ -978,7 +984,6 @@ export const login = {
    * @param {boolean} disableSandbox - True to disable the Puppeteer sandbox.
    * @param {boolean} cliProxy - True to proxy input/output through the CLI, false to leave it in the GUI
    * @param {bool} [noPrompt] - Enable skipping of user prompting
-   * @param {bool} [enableChromeNetworkService] - Enable chrome network service.
    * @param {string} [defaultUsername] - The default username
    * @param {string} [defaultPassword] - The default password
    * @param {bool} [enableChromeSeamlessSso] - chrome seamless SSO
@@ -995,7 +1000,6 @@ export const login = {
     disableSandbox: boolean,
     cliProxy: boolean,
     noPrompt: boolean,
-    enableChromeNetworkService: boolean,
     defaultUsername: string,
     defaultPassword: string | undefined,
     enableChromeSeamlessSso: boolean,
@@ -1004,7 +1008,11 @@ export const login = {
     disableGpu: boolean,
     incognito = false,
     allowSensitiveStateOutput = true,
-    context: { browserLockHeld?: boolean; strictNonInteractive?: boolean } = {},
+    context: {
+      browserLockHeld?: boolean;
+      strictNonInteractive?: boolean;
+      screenshotOnError?: string;
+    } = {},
   ): Promise<string> {
     debug("Loading login page in Chrome");
 
@@ -1021,7 +1029,6 @@ export const login = {
             disableSandbox,
             cliProxy,
             noPrompt,
-            enableChromeNetworkService,
             defaultUsername,
             defaultPassword,
             enableChromeSeamlessSso,
@@ -1048,8 +1055,6 @@ export const login = {
               `--window-size=${WIDTH},${HEIGHT}`,
             ];
       if (disableSandbox) args.push("--no-sandbox");
-      if (enableChromeNetworkService)
-        args.push("--enable-features=NetworkService");
       if (enableChromeSeamlessSso)
         args.push(
           `--auth-server-whitelist=${AZURE_AD_SSO}`,
@@ -1335,17 +1340,26 @@ export const login = {
           } else {
             debug("State not recognized!");
             if (totalUnrecognizedDelay > MAX_UNRECOGNIZED_PAGE_DELAY) {
-              if (!allowSensitiveStateOutput) {
-                throw new CLIError(
-                  "Unable to recognize page state in a shared environment. Re-run locally with --mode=debug to capture a screenshot.",
-                );
+              let message =
+                "Unable to recognize page state! Try --mode=gui or --mode=debug.";
+              if (context.screenshotOnError && allowSensitiveStateOutput) {
+                try {
+                  await saveErrorScreenshotAsync(
+                    page,
+                    context.screenshotOnError,
+                  );
+                  message += ` Screenshot saved to ${context.screenshotOnError}. Review it for sensitive information before sharing.`;
+                } catch (error) {
+                  message += ` Could not save screenshot: ${formatDebugErrorMessage(error)}`;
+                }
+              } else if (context.screenshotOnError) {
+                message +=
+                  " Screenshot capture is disabled in shared environments.";
+              } else if (allowSensitiveStateOutput) {
+                message +=
+                  " To save a diagnostic image, explicitly pass --screenshot-on-error <new-file.png>.";
               }
-
-              const path = "az2aws-unrecognized-state.png";
-              await page.screenshot({ path });
-              throw new CLIError(
-                `Unable to recognize page state! A screenshot has been dumped to ${path}. If this problem persists, try running with --mode=gui or --mode=debug`,
-              );
+              throw new CLIError(message);
             }
 
             totalUnrecognizedDelay += DELAY_ON_UNRECOGNIZED_PAGE;

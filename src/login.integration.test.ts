@@ -115,7 +115,6 @@ describe("login integration: standard mode persists credentials to disk", () => 
 
     const disableSandbox = true;
     const noPrompt = true;
-    const enableChromeNetworkService = false;
     const awsNoVerifySsl = false;
     const enableChromeSeamlessSso = false;
     const noDisableExtensions = false;
@@ -128,7 +127,6 @@ describe("login integration: standard mode persists credentials to disk", () => 
       "cli",
       disableSandbox,
       noPrompt,
-      enableChromeNetworkService,
       awsNoVerifySsl,
       enableChromeSeamlessSso,
       noDisableExtensions,

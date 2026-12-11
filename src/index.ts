@@ -3,7 +3,7 @@
 process.on("SIGINT", () => process.exit(1));
 process.on("SIGTERM", () => process.exit(1));
 
-import { Command } from "commander";
+import { Command, Option } from "commander";
 import { configureProfileAsync } from "./configureProfileAsync";
 import { login } from "./login";
 import {
@@ -42,10 +42,8 @@ program
     "--no-prompt",
     "Do not prompt for input and accept the default choice",
   )
-  .option(
-    "--enable-chrome-network-service",
-    "Enable Chromium's Network Service (needed when login provider redirects with 3XX)",
-  )
+  // Older scripts and credential_process entries may still pass this flag.
+  .addOption(new Option("--enable-chrome-network-service").hideHelp())
   .option(
     "--no-verify-ssl",
     "Disable SSL Peer Verification for connections to AWS",
@@ -64,6 +62,10 @@ program
     "Output credentials in JSON format for AWS CLI credential_process",
   )
   .option("--incognito", "Launch Chromium in incognito mode")
+  .option(
+    "--screenshot-on-error <path>",
+    "Save an unrecognized login page to a new PNG file (may contain sensitive data; disabled in CI)",
+  )
   .parse(process.argv);
 
 const options = program.opts();
@@ -75,7 +77,6 @@ const profileName =
 const mode = (options.mode as string | undefined) || "cli";
 const disableSandbox = !options.sandbox;
 const noPrompt = !options.prompt;
-const enableChromeNetworkService = !!options.enableChromeNetworkService;
 const awsNoVerifySsl = !options.verifySsl;
 const enableChromeSeamlessSso = !!options.enableChromeSeamlessSso;
 const forceRefresh = !!options.forceRefresh;
@@ -104,13 +105,13 @@ async function runAsync(): Promise<void> {
         mode,
         disableSandbox,
         noPrompt,
-        enableChromeNetworkService,
         awsNoVerifySsl,
         enableChromeSeamlessSso,
         forceRefresh,
         noDisableExtensions,
         disableGpu,
         incognito,
+        options.screenshotOnError as string | undefined,
       );
     } else if (options.configure) {
       await configureProfileAsync(profileName);
@@ -120,7 +121,6 @@ async function runAsync(): Promise<void> {
         mode,
         disableSandbox,
         noPrompt,
-        enableChromeNetworkService,
         awsNoVerifySsl,
         enableChromeSeamlessSso,
         noDisableExtensions,
@@ -128,6 +128,7 @@ async function runAsync(): Promise<void> {
         incognito,
         credentialProcess,
         forceRefresh,
+        options.screenshotOnError as string | undefined,
       );
     }
   } catch (err: unknown) {

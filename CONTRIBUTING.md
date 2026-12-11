@@ -122,8 +122,8 @@ browser, auto-fill) or `AZ2AWS_E2E_MODE=gui` (fully manual).
 > **Note:** Passkey-first Microsoft accounts are not supported — use a dedicated
 > account with standard username/password/MFA.
 
-CI only runs this test on `push` to `main` and `workflow_dispatch`; PR
-validation does not depend on repository secrets.
+To run the live test in GitHub Actions, open the **Main** workflow and select
+**Run workflow** (`workflow_dispatch`).
 
 ## Development Workflow
 
@@ -146,6 +146,10 @@ pnpm test
 4. Push your branch and create a Pull Request.
 
 ## Pull Request Process
+
+When a PR changes only Markdown files (`*.md`) or files under `docs/`, the
+Main workflow skips lint, tests, and builds. Any other changed file triggers
+the full PR checks.
 
 ### Before Submitting
 
@@ -289,12 +293,12 @@ chore: update dependencies
 
 ## GitHub Actions dependencies
 
-All three workflows use `.github/workflows/actions.lock` to pin direct and
+All workflows use `.github/workflows/actions.lock` to pin direct and
 transitive action dependencies. Workflow `uses:` entries contain release tags;
 the generated lockfile records their commit SHAs and repository identities.
 
 Use the official [github/gh-actions-lock](https://github.com/github/gh-actions-lock)
-tool (this lockfile was generated with v0.2.0). When available as a GitHub CLI
+tool (this lockfile was generated with v0.5.1). When available as a GitHub CLI
 extension, regenerate and verify with:
 
 ```sh
@@ -303,6 +307,12 @@ gh actions-lock --verify
 ```
 
 If managed by mise, invoke the installed release binary with the same flags.
+
+The `Actions Lock` workflow (`.github/workflows/actions-lock.yml`) runs
+`gh actions-lock --verify` on every pull request and push to `main`. It fails
+when the lockfile is out of sync with the workflows or a locked pin no longer
+matches its upstream repository. The CLI version used in CI follows the
+`github/gh-actions-lock@verify/vX.Y.Z` tag, which Dependabot updates.
 
 Regenerate the lockfile whenever workflows or their `uses:` references change,
 and commit the workflow edits and lockfile together. Review both direct and
@@ -344,7 +354,7 @@ tests also use this bundle.
 
 `pnpm-workspace.yaml` enables `trustPolicy: no-downgrade`. The one exception is
 `chromium-bidi@157.0.8090-0`: the project moved from GitHub to Chromium publishing,
-the official Puppeteer 25.16.0 release depends on it, and its npmjs.org and mirror
+the official Puppeteer 25.19.0 release depends on it, and its npmjs.org and mirror
 tarball SHA-512 digests were compared. The release lacks the trusted-publisher
 evidence carried by earlier releases. Do not widen this exception automatically.
 
