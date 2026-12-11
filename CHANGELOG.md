@@ -1,5 +1,14 @@
 # Changelog
 
+## [2.2.3](https://github.com/kuma0128/az2aws/compare/v2.2.2...v2.2.3) (2026-12-11)
+
+
+### Bug Fixes
+
+* require explicit consent for login screenshots ([#314](https://github.com/kuma0128/az2aws/issues/314)) ([7bfd314](https://github.com/kuma0128/az2aws/commit/7bfd314bcd007d67d1a26e261bc8bd536921559e))
+* retire the Chromium network service flag while accepting legacy commands ([#336](https://github.com/kuma0128/az2aws/issues/336)) ([5213c53](https://github.com/kuma0128/az2aws/commit/5213c53c4585edf322b2814f89b7283d21ed9dce))
+* show the GitHub backend for mise binary updates and request the latest version ([#333](https://github.com/kuma0128/az2aws/issues/333)) ([88205d6](https://github.com/kuma0128/az2aws/commit/88205d6b847b7aca76b0be48476f42b1402e1dce))
+
 ## [2.2.2](https://github.com/kuma0128/az2aws/compare/v2.2.1...v2.2.2) (2026-10-26)
 
 
