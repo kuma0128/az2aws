@@ -172,7 +172,7 @@ describe("checkForUpdate", () => {
 
     const message = await checkForUpdate("1.5.0", { installMethod: "mise" });
 
-    expect(message).toContain("Run: mise use -g npm:az2aws");
+    expect(message).toContain("Run: mise use -g npm:az2aws@latest");
     expect(message).not.toContain("npm install -g az2aws");
     expect(consoleSpy).not.toHaveBeenCalled();
   });
@@ -228,28 +228,28 @@ describe("checkForUpdate", () => {
     expect(message).not.toContain("npm install -g az2aws");
   });
 
-  it("should tailor the update command for mise ubi binary installs", async () => {
-    const req = createMockRequest();
-    vi.mocked(https.get).mockImplementation((_url, _opts, cb) => {
-      const callback = cb as (res: EventEmitter) => void;
-      callback(createMockResponse(JSON.stringify({ version: "2.0.0" })));
-      return req as never;
-    });
+  it.each(["github-kuma0128-az2aws", "ubi-kuma0128-az2aws"])(
+    "should use the GitHub backend to update a mise binary in %s",
+    async (installDir) => {
+      vi.mocked(isSea).mockReturnValue(true);
+      const message = await checkForUpdate("1.5.0", {
+        env: { AZ2AWS_FAKE_LATEST_VERSION: "2.0.0" },
+        executablePath: path.join(
+          os.tmpdir(),
+          "mise",
+          "installs",
+          installDir,
+          "1.5.0",
+          "az2aws",
+        ),
+      });
 
-    vi.mocked(isSea).mockReturnValue(true);
-    const message = await checkForUpdate("1.5.0", {
-      executablePath: path.join(
-        os.tmpdir(),
-        "mise",
-        "installs",
-        "ubi-kuma0128-az2aws",
-        "az2aws",
-      ),
-    });
-
-    expect(message).toContain("Run: mise use -g ubi:kuma0128/az2aws");
-    expect(message).not.toContain("npm:az2aws");
-  });
+      expect(message).toContain(
+        "Run: mise use -g github:kuma0128/az2aws@latest",
+      );
+      expect(message).not.toContain("npm:az2aws");
+    },
+  );
 
   it("should allow forcing the latest version through an environment variable", async () => {
     vi.mocked(fs.readFileSync).mockReturnValue(

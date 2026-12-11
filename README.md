@@ -70,7 +70,7 @@ Activate mise in your shell:
 Install az2aws:
 
     # Standalone binary from GitHub Releases (no Node.js required)
-    mise use -g ubi:kuma0128/az2aws
+    mise use -g github:kuma0128/az2aws
 
     # Or the npm package (requires Node.js)
     mise use -g npm:az2aws
