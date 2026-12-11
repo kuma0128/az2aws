@@ -68,9 +68,12 @@ describe.skipIf(process.platform === "win32")(
       expect(args[args.indexOf("--volume") + 1]).toBe(`${awsDir}:/tmp/.aws`);
       expect(args[args.indexOf("--user") + 1]).toBe("1234:2345");
       expect(args[args.indexOf("--env") + 1]).toBe("HOME=/tmp");
+      expect(args).toContain("-i");
       expect(args).not.toContain("-t");
       expect(args.slice(-4)).toEqual([
-        "taiseiito1000/az2aws",
+        expect.stringMatching(
+          /^docker\.io\/taiseiito1000\/az2aws:\d+\.\d+\.\d+$/,
+        ),
         "--no-sandbox",
         "--profile",
         "profile with spaces",
@@ -82,7 +85,7 @@ describe.skipIf(process.platform === "win32")(
     it("honors an explicit dedicated directory and sandbox opt-in", async () => {
       env.AZ2AWS_DOCKER_AWS_DIR = path.join(directory, "selected profiles");
       env.AZ2AWS_DOCKER_SANDBOX = "1";
-      await fs.mkdir(env.AZ2AWS_DOCKER_AWS_DIR);
+      await fs.mkdir(env.AZ2AWS_DOCKER_AWS_DIR, { mode: 0o700 });
       await fs.writeFile(path.join(env.AZ2AWS_DOCKER_AWS_DIR, "config"), "");
       const result = launch(["--version"]);
       expect(result.status, result.stderr).toBe(0);
@@ -91,8 +94,55 @@ describe.skipIf(process.platform === "win32")(
         `${env.AZ2AWS_DOCKER_AWS_DIR}:/tmp/.aws`,
       );
       expect(args).not.toContain("--no-sandbox");
-      expect(args.slice(-2)).toEqual(["taiseiito1000/az2aws", "--version"]);
+      expect(args.at(-1)).toBe("--version");
       expect(result.stderr).toBe("");
+    });
+
+    it("refuses a group-writable directory before reading its config", async () => {
+      const awsDir = path.join(directory, "shared");
+      await fs.mkdir(awsDir);
+      await fs.chmod(awsDir, 0o770);
+      env.AZ2AWS_DOCKER_AWS_DIR = awsDir;
+      const result = launch(["--configure"]);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain("0700");
+      expect(result.stdout).toBe("");
+      expect((await fs.stat(awsDir)).mode & 0o777).toBe(0o770);
+    });
+
+    it("leaves stdin detached for credential_process", () => {
+      const result = launch(["--profile=docker", "--credential-process"]);
+      expect(result.status, result.stderr).toBe(0);
+      const args = result.stdout.split("\0");
+      expect(args).not.toContain("-i");
+      expect(args).not.toContain("-t");
+      expect(args).toContain("--credential-process");
+    });
+
+    it("treats a profile named --credential-process as an option value", () => {
+      const result = launch(["-fp", "--credential-process"]);
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.stdout.split("\0")).toContain("-i");
+    });
+
+    it("keeps a terminal for prompts when stdout is redirected", async () => {
+      const command =
+        'bash ./docker-launch.sh --configure > "$HOME/docker-args"';
+      const scriptArgs =
+        process.platform === "darwin"
+          ? ["-q", "/dev/null", "sh", "-c", command]
+          : ["-qec", command, "/dev/null"];
+      const result = spawnSync("script", scriptArgs, {
+        env,
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      expect(result.status, result.stderr).toBe(0);
+      const args = (
+        await fs.readFile(path.join(directory, "docker-args"), "utf8")
+      ).split("\0");
+      expect(args).toContain("-i");
+      expect(args).toContain("-t");
     });
 
     it("keeps the caller's UID with Podman", () => {
@@ -112,6 +162,15 @@ describe.skipIf(process.platform === "win32")(
       const args = result.stdout.split("\0").slice(0, -1);
       expect(args[args.indexOf("--user") + 1]).toBe("0:0");
       expect(args).not.toContain("--userns=keep-id");
+    });
+
+    it("explains why the private directory cannot be used with userns-remap", () => {
+      env.TEST_DOCKER_SECURITY_OPTIONS =
+        "[name=seccomp,profile=builtin name=userns]";
+      const result = launch(["--configure"]);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain("userns-remap");
+      expect(result.stdout).toBe("");
     });
 
     it("refuses to replace the image's non-root user with host root", () => {

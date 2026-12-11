@@ -9,8 +9,8 @@ set -eu
 if awk '$5 == "/root/.aws" { found = 1 } END { exit !found }' \
     /proc/self/mountinfo 2>/dev/null; then
     cat >&2 <<'EOF'
-az2aws 2.3.0 and later run as a non-root user and no longer read /root/.aws.
-Install docker-launch.sh from v2.3.0 or later and set up the profiles you need
+This image uses a dedicated AWS directory. The /root/.aws mount is obsolete.
+Install docker-launch.sh from the matching release and set up the profiles you need
 in its dedicated directory: https://github.com/kuma0128/az2aws#docker
 EOF
     exit 1
