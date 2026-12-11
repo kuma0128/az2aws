@@ -1,0 +1,28 @@
+# This workflow is managed by gh actions-lock.
+
+name: Actions Lock
+
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: verify actions.lock
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      # Fails when actions.lock is out of sync with the workflows or a locked
+      # pin no longer matches its upstream repository.
+      - uses: github/gh-actions-lock@verify/v0.5.1
