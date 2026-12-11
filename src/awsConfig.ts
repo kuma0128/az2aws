@@ -143,17 +143,20 @@ interface SaveData {
   [key: string]: ProfileConfig | ProfileCredentials;
 }
 
+type CheckProfile = (current: ProfileConfig | undefined) => void;
+
 export const awsConfig = {
   async setProfileConfigValuesAsync(
     profileName: string,
     values: ProfileConfig | Record<string, unknown>,
+    checkCurrent?: CheckProfile,
   ): Promise<void> {
     const sectionName =
       profileName === "default" ? "default" : `profile ${profileName}`;
     debug(
       `Setting config for profile '${profileName}' in section '${sectionName}'`,
     );
-    await this._updateProfileAsync("config", sectionName, values);
+    await this._updateProfileAsync("config", sectionName, values, checkCurrent);
   },
 
   async getProfileConfigAsync(
@@ -224,6 +227,7 @@ export const awsConfig = {
     type: string,
     sectionName: string,
     values: ProfileCredentials | Record<string, unknown> | undefined,
+    checkCurrent?: CheckProfile,
   ): Promise<void> {
     const targetPath = paths[type];
     if (!targetPath) throw new Error(`Unknown config type: '${type}'`);
@@ -234,6 +238,10 @@ export const awsConfig = {
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
         source = "";
+      }
+      if (checkCurrent) {
+        const current = parseAwsIni(source, "config")[sectionName];
+        checkCurrent(current as ProfileConfig | undefined);
       }
       const updated = updateAwsIni(
         source,

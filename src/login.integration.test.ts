@@ -41,7 +41,7 @@ const AZURE_ENV_KEYS = [
   "AZURE_DURATION_HOURS",
 ];
 
-describe("login integration: standard mode persists credentials to disk", () => {
+describe("login with shared AWS files", () => {
   const originalEnv = { ...process.env };
   let tempDir: string;
   let configPath: string;
@@ -114,7 +114,7 @@ describe("login integration: standard mode persists credentials to disk", () => 
     vi.spyOn(console, "log").mockImplementation(() => {});
 
     const disableSandbox = true;
-    const noPrompt = true;
+    const promptMode = "no-prompt";
     const enableChromeNetworkService = false;
     const awsNoVerifySsl = false;
     const enableChromeSeamlessSso = false;
@@ -127,7 +127,7 @@ describe("login integration: standard mode persists credentials to disk", () => 
       profileName,
       "cli",
       disableSandbox,
-      noPrompt,
+      promptMode,
       enableChromeNetworkService,
       awsNoVerifySsl,
       enableChromeSeamlessSso,
@@ -180,6 +180,114 @@ describe("login integration: standard mode persists credentials to disk", () => 
       expect(stats.mode & 0o777).toBe(0o600);
     }
   }, 30_000);
+
+  describe("first role selection for an automatic-refresh profile", () => {
+    const profileName = "team dev";
+    const appRole = "arn:aws:iam::123456789012:role/App";
+    const otherRole = "arn:aws:iam::123456789012:role/Other";
+    const principalArn = "arn:aws:iam::123456789012:saml-provider/Entra";
+    const configText = [
+      '[profile "team dev"]',
+      "azure_tenant_id = tenant",
+      "azure_app_id_uri = https://app.example.com",
+      'credential_process = az2aws --profile="team dev" --credential-process',
+      "",
+    ].join("\n");
+    const legacy = "[team dev]\naws_access_key_id = old\n";
+
+    async function setup(confirmed: boolean) {
+      await writeFile(configPath, configText);
+      await writeFile(credentialsPath, legacy);
+      const { login } = await import("./login");
+      const inquirer = (await import("inquirer")).default;
+      vi.spyOn(inquirer, "prompt")
+        .mockResolvedValueOnce({ role: appRole })
+        .mockResolvedValueOnce({ confirmed });
+      const browser = vi
+        .spyOn(login, "_performLoginAsync")
+        .mockResolvedValue("assertion");
+      vi.spyOn(login, "_parseRolesFromSamlResponse").mockReturnValue([
+        { roleArn: otherRole, principalArn },
+        { roleArn: appRole, principalArn },
+      ]);
+      const credentials = {
+        AccessKeyId: "ASIATEST",
+        SecretAccessKey: "test-secret",
+        SessionToken: "test-token",
+        Expiration: new Date(Date.now() + 3_600_000),
+      };
+      mockAssumeRoleWithSAML.mockResolvedValue({ Credentials: credentials });
+      const output = vi.spyOn(console, "log").mockImplementation(() => {});
+      const run = (credentialProcess = false) =>
+        login.loginAsync(
+          profileName,
+          "cli",
+          false,
+          "auto",
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          credentialProcess,
+        );
+      return { run, browser, output };
+    }
+
+    it("saves the confirmed role and serves its cached session on the next AWS call", async () => {
+      const { run, browser, output } = await setup(true);
+      await run();
+      const { awsConfig } = await import("./awsConfig");
+      expect(
+        (await awsConfig.getProfileConfigAsync(profileName))
+          ?.azure_default_role_arn,
+      ).toBe(appRole);
+      expect(await readFile(credentialsPath, "utf8")).not.toContain(
+        "aws_access_key_id",
+      );
+      output.mockClear();
+      await run(true);
+      expect(browser).toHaveBeenCalledTimes(1);
+      expect(mockAssumeRoleWithSAML).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ RoleArn: appRole }),
+      );
+      expect(output).toHaveBeenCalledTimes(1);
+      expect(JSON.parse(output.mock.calls[0][0])).toMatchObject({
+        Version: 1,
+        AccessKeyId: "ASIATEST",
+      });
+    });
+
+    it("leaves the profile and its existing credentials intact when saving is declined", async () => {
+      const { run } = await setup(false);
+      await expect(run()).rejects.toThrow("Login canceled");
+      expect(mockAssumeRoleWithSAML).not.toHaveBeenCalled();
+      expect(await readFile(configPath, "utf8")).toBe(configText);
+      expect(await readFile(credentialsPath, "utf8")).toBe(legacy);
+    });
+
+    it("preserves a concurrent profile change made before the selected role can be saved", async () => {
+      const { run } = await setup(true);
+      const changedConfig =
+        configText + `azure_default_role_arn = ${otherRole}\n`;
+      mockAssumeRoleWithSAML.mockImplementationOnce(async () => {
+        await writeFile(configPath, changedConfig);
+        return {
+          Credentials: {
+            AccessKeyId: "ASIATEST",
+            SecretAccessKey: "test-secret",
+            SessionToken: "test-token",
+            Expiration: new Date(Date.now() + 3_600_000),
+          },
+        };
+      });
+      await expect(run()).rejects.toThrow("changed during login");
+      expect(await readFile(configPath, "utf8")).toBe(changedConfig);
+      expect(await readFile(credentialsPath, "utf8")).toBe(legacy);
+    });
+  });
+
   it.skipIf(process.platform === "win32")(
     "creates credential temporary files with private permissions before chmod",
     async () => {

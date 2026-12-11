@@ -8,3 +8,12 @@ export class CLIError extends Error {
     this.message = message;
   }
 }
+
+export class LoginInputRequiredError extends CLIError {
+  constructor(
+    message: string,
+    readonly recovery: "login" | "configure" = "login",
+  ) {
+    super(message);
+  }
+}

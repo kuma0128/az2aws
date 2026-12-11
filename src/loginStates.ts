@@ -2,19 +2,20 @@ import { setTimeout } from "node:timers/promises";
 import inquirer from "inquirer";
 import type { ElementHandle, Page } from "puppeteer-core";
 import _debug from "debug";
-import { CLIError } from "./CLIError";
+import { CLIError, LoginInputRequiredError } from "./CLIError";
 
 const debug = _debug("az2aws");
+
+export type LoginPromptMode = "auto" | "prompt" | "no-prompt";
 
 export type StateHandler = (
   page: Page,
   selected: ElementHandle,
-  noPrompt: boolean,
+  promptMode: LoginPromptMode,
   defaultUsername: string,
   defaultPassword: string | undefined,
   rememberMe: boolean,
   allowSensitiveOutput: boolean,
-  strictNonInteractive?: boolean,
 ) => Promise<void>;
 
 export interface State {
@@ -39,10 +40,13 @@ async function readTextContent<T extends Node>(
   return page.evaluate((node) => node.textContent ?? "", element);
 }
 
-function requireInteractiveLogin(strictNonInteractive: boolean): void {
-  if (strictNonInteractive) {
-    throw new CLIError(
-      "Authentication requires user input. Run az2aws --profile=<name> interactively to sign in, then retry the AWS command.",
+function requireInteractiveLogin(
+  promptMode: LoginPromptMode,
+  requirement: string,
+): void {
+  if (promptMode === "no-prompt") {
+    throw new LoginInputRequiredError(
+      `Authentication requires user input (${requirement}).`,
     );
   }
 }
@@ -82,16 +86,15 @@ export const states: State[] = [
     async handler(
       page: Page,
       _selected: ElementHandle,
-      noPrompt: boolean,
+      promptMode: LoginPromptMode,
       defaultUsername: string,
       _defaultPassword: string | undefined,
       _rememberMe: boolean,
       allowSensitiveOutput: boolean,
-      strictNonInteractive = false,
     ): Promise<void> {
       const error = await page.$(".alert-error");
       if (error) {
-        requireInteractiveLogin(strictNonInteractive);
+        requireInteractiveLogin(promptMode, "corrected username");
         debug("Found error message. Displaying");
         const errorMessage = await readTextContent(page, error);
         printPageMessage(errorMessage, allowSensitiveOutput);
@@ -99,18 +102,18 @@ export const states: State[] = [
 
       let username: string;
 
-      if (noPrompt && defaultUsername) {
+      if (promptMode !== "prompt" && defaultUsername && !error) {
         debug("Not prompting user for username");
         username = defaultUsername;
       } else {
-        requireInteractiveLogin(strictNonInteractive);
+        requireInteractiveLogin(promptMode, "username");
         debug("Prompting user for username");
         ({ username } = await inquirer.prompt<{ username: string }>([
           {
             type: "input" as const,
             name: "username",
             message: "Username:",
-            default: defaultUsername,
+            default: error ? undefined : defaultUsername,
           },
         ]));
       }
@@ -168,7 +171,7 @@ export const states: State[] = [
     async handler(
       page: Page,
       _selected: ElementHandle,
-      noPrompt: boolean,
+      promptMode: LoginPromptMode,
       _defaultUsername: string,
       _defaultPassword: string | undefined,
       _rememberMe: boolean,
@@ -191,7 +194,7 @@ export const states: State[] = [
         throw new CLIError("No accounts found on account selection screen.");
       } else if (accounts.length === 1) {
         account = accounts[0];
-      } else if (noPrompt) {
+      } else if (promptMode === "no-prompt") {
         debug("Skipping account prompt and using default account");
         account = accounts.find((candidate) => {
           return candidate.message === aadTileMessage;
@@ -234,14 +237,13 @@ export const states: State[] = [
     async handler(
       page: Page,
       _selected: ElementHandle,
-      _noPrompt: boolean,
+      promptMode: LoginPromptMode,
       _defaultUsername: string,
       _defaultPassword: string | undefined,
       _rememberMe: boolean,
       allowSensitiveOutput: boolean,
-      strictNonInteractive = false,
     ) {
-      requireInteractiveLogin(strictNonInteractive);
+      requireInteractiveLogin(promptMode, "sign-in approval");
       debug("Sending notification");
       await page.click("input[value='Send notification']");
       debug("Waiting for auth code");
@@ -272,15 +274,15 @@ export const states: State[] = [
     async handler(
       page: Page,
       _selected: ElementHandle,
-      noPrompt: boolean,
+      promptMode: LoginPromptMode,
       _defaultUsername: string,
       defaultPassword: string | undefined,
       _rememberMe: boolean,
       allowSensitiveOutput: boolean,
-      strictNonInteractive = false,
     ): Promise<void> {
       const error = await page.$(".alert-error");
       if (error) {
+        requireInteractiveLogin(promptMode, "corrected password");
         debug("Found error message. Displaying");
         const errorMessage = await readTextContent(page, error);
         printPageMessage(errorMessage, allowSensitiveOutput);
@@ -289,11 +291,11 @@ export const states: State[] = [
 
       let password: string;
 
-      if (noPrompt && defaultPassword) {
+      if (promptMode !== "prompt" && defaultPassword) {
         debug("Not prompting user for password");
         password = defaultPassword;
       } else {
-        requireInteractiveLogin(strictNonInteractive);
+        requireInteractiveLogin(promptMode, "password");
         debug("Prompting user for password");
         ({ password } = await inquirer.prompt<{ password: string }>([
           {
@@ -329,14 +331,13 @@ export const states: State[] = [
     async handler(
       page: Page,
       selected: ElementHandle,
-      _noPrompt: boolean,
+      promptMode: LoginPromptMode,
       _defaultUsername: string,
       _defaultPassword: string | undefined,
       _rememberMe: boolean,
       allowSensitiveOutput: boolean,
-      strictNonInteractive = false,
     ): Promise<void> {
-      requireInteractiveLogin(strictNonInteractive);
+      requireInteractiveLogin(promptMode, "MFA approval");
       const descriptionMessage = await readTextContent(page, selected);
       printPageMessage(descriptionMessage, allowSensitiveOutput);
 
@@ -378,7 +379,7 @@ export const states: State[] = [
     async handler(
       page: Page,
       selected: ElementHandle,
-      _noPrompt: boolean,
+      _promptMode: LoginPromptMode,
       _defaultUsername: string,
       _defaultPassword: string | undefined,
       _rememberMe: boolean,
@@ -398,14 +399,13 @@ export const states: State[] = [
     async handler(
       page: Page,
       _selected: ElementHandle,
-      _noPrompt: boolean,
+      promptMode: LoginPromptMode,
       _defaultUsername: string,
       _defaultPassword: string | undefined,
       _rememberMe: boolean,
       allowSensitiveOutput: boolean,
-      strictNonInteractive = false,
     ): Promise<void> {
-      requireInteractiveLogin(strictNonInteractive);
+      requireInteractiveLogin(promptMode, "verification code");
       const error = await page.$(".alert-error");
       if (error) {
         debug("Found error message. Displaying");
@@ -464,7 +464,7 @@ export const states: State[] = [
     async handler(
       page: Page,
       _selected: ElementHandle,
-      _noPrompt: boolean,
+      _promptMode: LoginPromptMode,
       _defaultUsername: string,
       _defaultPassword: string | undefined,
       rememberMe: boolean,
@@ -487,7 +487,7 @@ export const states: State[] = [
     async handler(
       page: Page,
       selected: ElementHandle,
-      _noPrompt: boolean,
+      _promptMode: LoginPromptMode,
       _defaultUsername: string,
       _defaultPassword: string | undefined,
       _rememberMe: boolean,

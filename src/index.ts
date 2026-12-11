@@ -39,8 +39,12 @@ program
     "Disable the browser sandbox (usually necessary on Linux/Docker)",
   )
   .option(
+    "--prompt",
+    "Choose login settings interactively, including the session duration",
+  )
+  .option(
     "--no-prompt",
-    "Do not prompt for input and accept the default choice",
+    "Use login defaults and exit if sign-in needs human input",
   )
   .option(
     "--enable-chrome-network-service",
@@ -74,7 +78,13 @@ const profileName =
   "default";
 const mode = (options.mode as string | undefined) || "cli";
 const disableSandbox = !options.sandbox;
-const noPrompt = !options.prompt;
+const hasTerminal = process.stdin.isTTY && process.stdout.isTTY;
+const promptMode =
+  !hasTerminal || options.prompt === false
+    ? "no-prompt"
+    : options.prompt
+      ? "prompt"
+      : "auto";
 const enableChromeNetworkService = !!options.enableChromeNetworkService;
 const awsNoVerifySsl = !options.verifySsl;
 const enableChromeSeamlessSso = !!options.enableChromeSeamlessSso;
@@ -103,7 +113,7 @@ async function runAsync(): Promise<void> {
       await login.loginAll(
         mode,
         disableSandbox,
-        noPrompt,
+        promptMode,
         enableChromeNetworkService,
         awsNoVerifySsl,
         enableChromeSeamlessSso,
@@ -119,7 +129,7 @@ async function runAsync(): Promise<void> {
         profileName,
         mode,
         disableSandbox,
-        noPrompt,
+        promptMode,
         enableChromeNetworkService,
         awsNoVerifySsl,
         enableChromeSeamlessSso,
