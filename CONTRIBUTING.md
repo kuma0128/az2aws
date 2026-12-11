@@ -122,8 +122,8 @@ browser, auto-fill) or `AZ2AWS_E2E_MODE=gui` (fully manual).
 > **Note:** Passkey-first Microsoft accounts are not supported — use a dedicated
 > account with standard username/password/MFA.
 
-CI only runs this test on `push` to `main` and `workflow_dispatch`; PR
-validation does not depend on repository secrets.
+To run the live test in GitHub Actions, open the **Main** workflow and select
+**Run workflow** (`workflow_dispatch`).
 
 ## Development Workflow
 

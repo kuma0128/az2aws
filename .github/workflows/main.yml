@@ -103,7 +103,7 @@ jobs:
     steps: *build_steps
 
   e2e:
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    if: github.event_name == 'workflow_dispatch'
     needs: &build_jobs [build-ubuntu, build-windows, build-macos, build-node26]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
