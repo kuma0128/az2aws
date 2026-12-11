@@ -147,6 +147,10 @@ pnpm test
 
 ## Pull Request Process
 
+When a PR changes only Markdown files (`*.md`) or files under `docs/`, the
+Main workflow skips lint, tests, and builds. Any other changed file triggers
+the full PR checks.
+
 ### Before Submitting
 
 - [ ] Run `pnpm test` and ensure all checks pass

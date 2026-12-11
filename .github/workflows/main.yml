@@ -15,36 +15,52 @@ permissions:
   contents: read
 
 jobs:
-  build:
-    # Keep Node.js 24 job names compatible with required repository checks.
-    name: ${{ matrix.node-version == '24.22.1' && format('build ({0})', matrix.os) || format('build ({0}, {1})', matrix.node-version, matrix.os) }}
-    strategy:
-      fail-fast: false
-      matrix:
-        node-version: ["24.22.1", "26.12.1"]
-        os:
-          - ubuntu-slim
-          - windows-latest
-          - macos-latest
-    runs-on: ${{ matrix.os }}
+  changes:
+    runs-on: ubuntu-slim
+    outputs:
+      docs_only: ${{ steps.diff.outputs.docs_only }}
     steps:
+      - if: github.event_name == 'pull_request'
+        uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: diff
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if git diff --quiet --no-renames "$BASE...$HEAD" -- . ':(exclude,glob)**/*.md' ':(exclude,glob)docs/**'; then
+            echo "docs_only=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  # Keep the required check names available even when the build jobs are skipped.
+  build-ubuntu:
+    name: build (ubuntu-slim)
+    needs: changes
+    if: &run_build ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
+    runs-on: ubuntu-slim
+    env: &node24
+      NODE_VERSION: "24.22.1"
+    steps: &build_steps
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
       - uses: actions/setup-node@v7.1.0
         with:
-          node-version: ${{ matrix.node-version }}
+          node-version: ${{ env.NODE_VERSION }}
       # Node.js 26 no longer bundles Corepack; use the declared pnpm version.
       - run: npm install --global "$(node -p "require('./package.json').packageManager")"
         shell: bash
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
-      - if: matrix.os == 'ubuntu-slim'
+      - if: runner.os == 'Linux'
         run: pnpm test:coverage
-      - if: matrix.os != 'ubuntu-slim'
+      - if: runner.os != 'Linux'
         run: pnpm test
       - name: Upload coverage to Codecov
-        if: matrix.os == 'ubuntu-slim'
+        if: runner.os == 'Linux'
         uses: codecov/codecov-action@v7.1.1
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
@@ -53,12 +69,42 @@ jobs:
           verbose: false
       - run: pnpm build
       - name: Smoke-test standalone credential_process
-        if: matrix.os != 'ubuntu-slim'
+        if: runner.os != 'Linux'
         run: pnpm build:sea
+
+  build-windows:
+    name: build (windows-latest)
+    needs: changes
+    if: *run_build
+    runs-on: windows-latest
+    env: *node24
+    steps: *build_steps
+
+  build-macos:
+    name: build (macos-latest)
+    needs: changes
+    if: *run_build
+    runs-on: macos-latest
+    env: *node24
+    steps: *build_steps
+
+  build-node26:
+    name: build (${{ matrix.node-version }}, ${{ matrix.os }})
+    needs: changes
+    if: *run_build
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: ["26.12.1"]
+        os: [ubuntu-slim, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      NODE_VERSION: ${{ matrix.node-version }}
+    steps: *build_steps
 
   e2e:
     if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
-    needs: build
+    needs: &build_jobs [build-ubuntu, build-windows, build-macos, build-node26]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -92,11 +138,9 @@ jobs:
           "$browser_bin" --version
       - run: pnpm test:e2e
 
-  # Fake-IdP e2e: drives the real system browser against a local server that
-  # mimics the Entra login pages. No secrets and no external network calls,
-  # so it runs on every push and pull request.
+  # Drive the real system browser against a local server that mimics the Entra login pages.
   e2e-local:
-    needs: build
+    needs: *build_jobs
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

@@ -25,7 +25,7 @@ Firefox and Safari are not supported.
 > alias aa='az2aws'
 > ```
 >
-> Your fingers will thank you. Your keyboard will thank you. Your coworkers will stop hearing you swear.
+> Your fingers will thank you. Your keyboard will thank you.
 
 ## Contents
 
