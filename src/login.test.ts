@@ -3544,7 +3544,7 @@ describe("login", () => {
       );
     });
 
-    it("should include --app and --window-size when headless=false", async () => {
+    it("should open the GUI window on a blank page when headless=false", async () => {
       try {
         await login._performLoginAsync(
           "https://login.example.com",
@@ -3566,9 +3566,14 @@ describe("login", () => {
       expect(capturedLaunchArgs).toEqual(
         expect.objectContaining({
           args: expect.arrayContaining([
-            "--app=https://login.example.com",
+            "--app=about:blank",
             "--window-size=425,550",
           ]),
+        }),
+      );
+      expect(capturedLaunchArgs).toEqual(
+        expect.objectContaining({
+          args: expect.not.arrayContaining(["--app=https://login.example.com"]),
         }),
       );
     });
@@ -5121,6 +5126,54 @@ describe("login", () => {
 
       const result = await promise;
       expect(result).toBe("chinaSaml");
+    });
+
+    it("should navigate to the login page only after request interception is enabled in GUI mode", async () => {
+      const mockPage = createMockPage();
+      const mockBrowser = createMockBrowser(mockPage);
+      mockPuppeteerLaunch.mockResolvedValue(mockBrowser);
+
+      const promise = login._performLoginAsync(
+        "https://login.example.com",
+        false, // headless=false
+        false,
+        false, // cliProxy=false: GUI mode
+        false,
+        "",
+        undefined,
+        false,
+        false,
+        false,
+        false,
+      );
+
+      await mockPage.waitForRequestInterception();
+
+      // A remembered Entra ID session posts the SAML response as soon as the page loads.
+      const requestHandler = mockPage.getRequestHandler();
+      if (requestHandler) {
+        requestHandler({
+          url: () => "https://signin.aws.amazon.com/saml",
+          postData: () => "SAMLResponse=guiSaml",
+          respond: vi.fn().mockResolvedValue(undefined),
+          continue: vi.fn(),
+        });
+      }
+
+      const result = await promise;
+      expect(result).toBe("guiSaml");
+      expect(mockPuppeteerLaunch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          args: expect.arrayContaining(["--app=about:blank"]),
+        }),
+      );
+      expect(mockPage.goto).toHaveBeenCalledWith("https://login.example.com", {
+        waitUntil: "domcontentloaded",
+      });
+      expect(
+        mockPage.setRequestInterception.mock.invocationCallOrder[0],
+      ).toBeLessThan(mockPage.goto.mock.invocationCallOrder[0]);
+      expect(mockPage.waitForNavigation).not.toHaveBeenCalled();
     });
   });
 

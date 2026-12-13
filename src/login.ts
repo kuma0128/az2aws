@@ -1050,10 +1050,7 @@ export const login = {
         ? []
         : incognito
           ? [`--window-size=${WIDTH},${HEIGHT}`]
-          : [
-              `--app=${browserProxy?.credentials ? "about:blank" : url}`,
-              `--window-size=${WIDTH},${HEIGHT}`,
-            ];
+          : [`--app=about:blank`, `--window-size=${WIDTH},${HEIGHT}`];
       if (disableSandbox) args.push("--no-sandbox");
       if (enableChromeSeamlessSso)
         args.push(
@@ -1254,16 +1251,12 @@ export const login = {
       }
 
       try {
-        if (incognito || headless || cliProxy || browserProxy?.credentials) {
-          debug("Going to login page");
-          await page.goto(url, { waitUntil: "domcontentloaded" });
-        } else {
-          debug("Waiting for login page to load");
-          await page.waitForNavigation({ waitUntil: "networkidle0" });
-        }
+        // Only navigate once interception is on, so a fast SAML POST cannot slip past it.
+        debug("Going to login page");
+        await page.goto(url, { waitUntil: "domcontentloaded" });
       } catch (err) {
         if (err instanceof Error) {
-          // An error will be thrown if you're still logged in cause the page.goto ot waitForNavigation
+          // An error will be thrown if you're still logged in cause the page.goto
           // will be a redirect to AWS. That's usually OK
           debug(
             `Error occurred during loading the first page: ${formatDebugErrorMessage(err)}`,
