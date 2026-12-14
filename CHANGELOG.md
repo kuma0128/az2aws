@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.2.4](https://github.com/kuma0128/az2aws/compare/v2.2.3...v2.2.4) (2026-12-14)
+
+
+### Bug Fixes
+
+* navigate to the login page only after request interception is enabled ([#340](https://github.com/kuma0128/az2aws/issues/340)) ([a8f38b1](https://github.com/kuma0128/az2aws/commit/a8f38b197a83059c58591f39564293b993ebd90f))
+
 ## [2.2.3](https://github.com/kuma0128/az2aws/compare/v2.2.2...v2.2.3) (2026-12-11)
 
 
