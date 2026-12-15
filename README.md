@@ -136,23 +136,81 @@ ships with Windows.
 
 ### Docker
 
-Run az2aws with a volume mounted to your AWS configuration directory:
+The image runs as a non-root user.
+Use a dedicated AWS directory containing only the profiles needed in Docker.
+The launcher defaults to `${XDG_CONFIG_HOME:-$HOME/.config}/az2aws/docker`;
+set `AZ2AWS_DOCKER_AWS_DIR` to use another dedicated directory. The launcher
+creates the directory with mode `0700`. An existing directory must have that
+mode and belong to the user running the launcher.
 
-    docker run --rm -it -v ~/.aws:/root/.aws taiseiito1000/az2aws
+> **Upgrading from 2.2.x or earlier:** Images from 2.3.0 stop with migration guidance when the old launcher mounts `~/.aws` at `/root/.aws`. Install the launcher from v2.3.0 or later and configure the profiles you need in its dedicated directory. To keep using the previous layout temporarily, pin the old launcher's image to `taiseiito1000/az2aws:2.2.2`.
 
-You can also install the docker-launch.sh script to your PATH:
+Install the docker-launch.sh script to your PATH:
 
-    # Download the script (replace VERSION with a specific release tag, e.g., v1.0.0)
-    curl -o /tmp/az2aws https://raw.githubusercontent.com/kuma0128/az2aws/VERSION/docker-launch.sh -L
+    # Choose a published version (2.3.0 or later).
+    version=2.3.0
+    launcher=$(mktemp)
+    curl -fL "https://raw.githubusercontent.com/kuma0128/az2aws/v${version}/docker-launch.sh" -o "$launcher"
 
     # IMPORTANT: Review the script before installing
-    cat /tmp/az2aws
+    cat "$launcher"
 
     # Install after verification
-    sudo mv /tmp/az2aws /usr/local/bin/az2aws
-    sudo chmod +x /usr/local/bin/az2aws
+    sudo install -m 0755 "$launcher" /usr/local/bin/az2aws
+    rm "$launcher"
 
 > **Security Note:** Always download from a specific release tag (not `main`) and review the script before installing.
+
+Configure the container profile and sign in once. Accept `true` for
+"Let AWS CLI refresh credentials automatically via credential_process".
+Set the default role ARN if the account offers several roles.
+
+    az2aws --configure --profile docker
+    az2aws --profile docker
+
+In the host's `~/.aws/config`, add a new profile that calls the installed
+launcher by its absolute path. The host keeps its AWS configuration and
+credentials files outside the mounted directory and reads the temporary
+credentials from the launcher's JSON output.
+
+    [profile az2aws-docker]
+    credential_process = /usr/local/bin/az2aws --profile=docker --credential-process
+
+Run `aws sts get-caller-identity --profile az2aws-docker` on the host.
+
+The launcher uses your host UID/GID to preserve file ownership and requires a
+non-root caller. With Podman it adds `--userns=keep-id`; with rootless Docker it
+runs as container root, which maps to your user. Docker Engine with
+`userns-remap` cannot use this mapping. Choose a rootless Docker context or
+rootless Podman in that case.
+
+On an SELinux-enforcing Podman host, prepare the dedicated directory before
+the first launch. The shared container label allows concurrent logins:
+
+    docker_aws_dir="${AZ2AWS_DOCKER_AWS_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/az2aws/docker}"
+    (umask 077; mkdir -p "$docker_aws_dir")
+    chcon -Rt container_file_t "$docker_aws_dir"
+
+To run the same profile directly on rootful Docker Engine, use the private
+directory created by the launcher. For rootless Docker, replace the value
+of `--user` with `0:0`.
+
+    docker_aws_dir="${AZ2AWS_DOCKER_AWS_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/az2aws/docker}"
+    docker run --rm -it --user "$(id -u):$(id -g)" --env HOME=/tmp \
+      --volume "$docker_aws_dir:/tmp/.aws" docker.io/taiseiito1000/az2aws:2.3.0 --no-sandbox \
+      --profile docker
+
+The dedicated directory remains writable because login updates credentials,
+configuration, locks, and browser sessions. Mount the directory rather than
+individual files: atomic saves replace files with `rename`. A compromised
+container can still access the data in this directory.
+
+Docker's default seccomp profile, including rootless Docker's, blocks the user
+namespaces that Chrome's sandbox requires, so the launcher passes
+`--no-sandbox` to az2aws. Podman's default profile allows them: with Podman, set
+`AZ2AWS_DOCKER_SANDBOX=1` to keep Chrome's sandbox enabled. Do not set it with
+Docker; the browser fails to start, and a remembered browser session may be
+reset.
 
 ### Migrating from Snap
 
@@ -174,7 +232,7 @@ then remove the old package with `sudo snap remove az2aws`.
 | `--force-refresh (-f)`            | Force refresh even if credentials are valid              |
 | `--configure (-c)`                | Configure the profile                                    |
 | `--mode (-m) <mode>`              | `cli` (default), `gui`, or `debug`                       |
-| `--no-sandbox`                    | Disable Puppeteer sandbox (needed on Linux)              |
+| `--no-sandbox`                    | Disable the browser sandbox when the environment requires it |
 | `--no-prompt`                     | Skip prompts, use defaults                               |
 | `--no-verify-ssl`                 | Disable AWS SSL verification                             |
 | `--enable-chrome-seamless-sso`    | Enable Microsoft Entra Seamless SSO                      |
@@ -369,7 +427,7 @@ Example:
 
     # Common
     export BROWSER_PROFILE_DIR="Default"
-    az2aws --mode gui --no-disable-extensions --no-sandbox
+    az2aws --mode gui --no-disable-extensions
 
 ### Logging In
 
