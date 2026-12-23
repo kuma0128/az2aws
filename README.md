@@ -7,6 +7,28 @@
 
 Log in to AWS CLI using [Microsoft Entra ID](https://learn.microsoft.com/en-us/entra/identity/) SSO. Supports MFA and places temporary credentials in the proper location for AWS CLI and SDKs.
 
+## Migrating from aws-azure-login
+
+Keep your existing SAML profile in `~/.aws/config`. If it has `azure_tenant_id`
+and `azure_app_id_uri`, you can skip `--configure`. [Install az2aws](#installation)
+and replace `dev` with your profile name.
+
+```sh
+az2aws --profile dev --mode gui
+aws sts get-caller-identity --profile dev --query Arn --output text
+```
+
+Complete MFA in the browser and confirm the role and session duration in the
+terminal if prompted. A successful login updates that profile in
+`~/.aws/credentials`. Check the account and role in the returned ARN before
+switching your scripts.
+
+az2aws uses your installed browser, keeps SAML assertions out of its debug
+messages and saves login screenshots only on request.
+[Compare versions and migrate your scripts](https://github.com/kuma0128/az2aws/discussions/343).
+
+## Browser requirements
+
 az2aws drives a browser that is already installed on your machine (Google
 Chrome, Microsoft Edge, or Chromium) and does **not** download or bundle one:
 
@@ -29,6 +51,8 @@ Firefox and Safari are not supported.
 
 ## Contents
 
+- [Migrating from aws-azure-login](#migrating-from-aws-azure-login)
+- [Browser requirements](#browser-requirements)
 - [Installation](#installation)
   - [mise (Recommended)](#mise-recommended)
   - [Standalone binary](#standalone-binary)
