@@ -122,7 +122,8 @@ vi.mock("./systemChrome", () => ({
 }));
 
 import inquirer from "inquirer";
-import { awsConfig } from "./awsConfig";
+import { awsConfig, type ProfileConfig } from "./awsConfig";
+import { parseAwsIni } from "./awsIni";
 import { credentialCache } from "./credentialCache";
 import { states } from "./loginStates";
 import { paths } from "./paths";
@@ -1006,6 +1007,22 @@ describe("login", () => {
       expect(login._applyProfileEnvironment(profile).azure_app_id_uri).toBe(
         "canonical-environment-app",
       );
+    });
+
+    it.each([
+      ["azure_default_duration_hours = '8'\nazure_duration_hours = 12", "8"],
+      ["azure_duration_hours = '12'", "12"],
+    ])("resolves quoted hours at login from %s", (settings, expected) => {
+      const config = parseAwsIni(`[profile dev]\n${settings}\n`, "config");
+      const profile = config["profile dev"] as ProfileConfig;
+      const hours = () =>
+        login._applyProfileEnvironment(profile).azure_default_duration_hours;
+
+      expect(hours()).toBe(expected);
+      process.env.AZURE_DURATION_HOURS = "7";
+      expect(hours()).toBe("7");
+      process.env.AZURE_DEFAULT_DURATION_HOURS = "2";
+      expect(hours()).toBe("2");
     });
 
     it("should normalize canonical quoted profile settings", async () => {
