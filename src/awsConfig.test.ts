@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import fs from "fs";
-import { chmod, mkdir, rename, rm } from "node:fs/promises";
+import { chmod, mkdir, open, readFile, rename, rm } from "node:fs/promises";
 import os from "os";
 import path from "path";
 import { awsConfig } from "./awsConfig";
@@ -17,7 +17,24 @@ vi.mock("./fileLock", () => ({
   ) => operation(_path),
 }));
 vi.mock("fs");
+const { temporaryFile, parentDirectory } = vi.hoisted(() => ({
+  temporaryFile: {
+    writeFile: vi
+      .fn<(text: string) => Promise<void>>()
+      .mockResolvedValue(undefined),
+    sync: vi.fn().mockResolvedValue(undefined),
+    close: vi.fn().mockResolvedValue(undefined),
+  },
+  parentDirectory: {
+    sync: vi.fn().mockResolvedValue(undefined),
+    close: vi.fn().mockResolvedValue(undefined),
+  },
+}));
 vi.mock("node:fs/promises", () => ({
+  open: vi.fn(async (_path: string, flags: string) =>
+    flags === "wx" ? temporaryFile : parentDirectory,
+  ),
+  readFile: vi.fn(),
   mkdir: vi.fn().mockResolvedValue(undefined),
   chmod: vi.fn().mockResolvedValue(undefined),
   rename: vi.fn().mockResolvedValue(undefined),
@@ -32,6 +49,7 @@ const supportsPermissionHardening = process.platform !== "win32";
 describe("awsConfig", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(readFile).mockReset().mockResolvedValue(Buffer.alloc(0));
     paths.config = defaultConfigPath;
     paths.credentials = defaultCredentialsPath;
   });
@@ -687,17 +705,6 @@ aws_session_token = FwoGZXIvYXdzEBYaDH+token/with+special==chars
     });
 
     it("should save data to file successfully", async () => {
-      vi.mocked(fs.writeFile).mockImplementation(
-        (
-          _path: fs.PathOrFileDescriptor,
-          _data: string | NodeJS.ArrayBufferView,
-          _options: fs.WriteFileOptions,
-          callback: fs.NoParamCallback,
-        ) => {
-          callback(null);
-        },
-      );
-
       await expect(
         awsConfig._saveAsync("config", {
           default: {
@@ -707,7 +714,24 @@ aws_session_token = FwoGZXIvYXdzEBYaDH+token/with+special==chars
         }),
       ).resolves.toBeUndefined();
 
-      expect(fs.writeFile).toHaveBeenCalled();
+      expect(open).toHaveBeenCalledWith(
+        expect.stringMatching(/\.tmp$/),
+        "wx",
+        0o600,
+      );
+      expect(temporaryFile.writeFile).toHaveBeenCalledBefore(
+        temporaryFile.sync,
+      );
+      expect(temporaryFile.sync).toHaveBeenCalledBefore(temporaryFile.close);
+      expect(temporaryFile.close).toHaveBeenCalledBefore(vi.mocked(rename));
+      if (supportsPermissionHardening) {
+        expect(vi.mocked(rename)).toHaveBeenCalledBefore(parentDirectory.sync);
+        expect(parentDirectory.sync).toHaveBeenCalledBefore(
+          parentDirectory.close,
+        );
+      } else {
+        expect(parentDirectory.sync).not.toHaveBeenCalled();
+      }
       expect(rename).toHaveBeenCalledWith(
         expect.stringMatching(/(^|[\\/])\.config\..+\.tmp$/),
         paths.config,
@@ -739,17 +763,6 @@ aws_session_token = FwoGZXIvYXdzEBYaDH+token/with+special==chars
       const customConfigPath = path.join(nestedCustomConfigDir, "config");
       paths.config = customConfigPath;
       vi.mocked(mkdir).mockResolvedValueOnce(customConfigDir);
-
-      vi.mocked(fs.writeFile).mockImplementation(
-        (
-          _path: fs.PathOrFileDescriptor,
-          _data: string | NodeJS.ArrayBufferView,
-          _options: fs.WriteFileOptions,
-          callback: fs.NoParamCallback,
-        ) => {
-          callback(null);
-        },
-      );
 
       await expect(
         awsConfig._saveAsync("config", {
@@ -790,17 +803,6 @@ aws_session_token = FwoGZXIvYXdzEBYaDH+token/with+special==chars
       );
       paths.credentials = customCredentialsPath;
 
-      vi.mocked(fs.writeFile).mockImplementation(
-        (
-          _path: fs.PathOrFileDescriptor,
-          _data: string | NodeJS.ArrayBufferView,
-          _options: fs.WriteFileOptions,
-          callback: fs.NoParamCallback,
-        ) => {
-          callback(null);
-        },
-      );
-
       await expect(
         awsConfig._saveAsync("credentials", {
           default: {
@@ -832,17 +834,6 @@ aws_session_token = FwoGZXIvYXdzEBYaDH+token/with+special==chars
     it("should not harden the current working directory for relative target paths", async () => {
       paths.config = "config";
 
-      vi.mocked(fs.writeFile).mockImplementation(
-        (
-          _path: fs.PathOrFileDescriptor,
-          _data: string | NodeJS.ArrayBufferView,
-          _options: fs.WriteFileOptions,
-          callback: fs.NoParamCallback,
-        ) => {
-          callback(null);
-        },
-      );
-
       await expect(
         awsConfig._saveAsync("config", {
           default: {
@@ -867,16 +858,6 @@ aws_session_token = FwoGZXIvYXdzEBYaDH+token/with+special==chars
     });
 
     it("should ignore permission-related chmod errors", async () => {
-      vi.mocked(fs.writeFile).mockImplementation(
-        (
-          _path: fs.PathOrFileDescriptor,
-          _data: string | NodeJS.ArrayBufferView,
-          _options: fs.WriteFileOptions,
-          callback: fs.NoParamCallback,
-        ) => {
-          callback(null);
-        },
-      );
       vi.mocked(chmod)
         .mockRejectedValueOnce(
           Object.assign(new Error("Operation not permitted"), {
@@ -896,7 +877,7 @@ aws_session_token = FwoGZXIvYXdzEBYaDH+token/with+special==chars
         }),
       ).resolves.toBeUndefined();
 
-      expect(fs.writeFile).toHaveBeenCalled();
+      expect(temporaryFile.writeFile).toHaveBeenCalled();
       if (supportsPermissionHardening) {
         expect(chmod).toHaveBeenCalledTimes(3);
       } else {
@@ -905,16 +886,6 @@ aws_session_token = FwoGZXIvYXdzEBYaDH+token/with+special==chars
     });
 
     it("should still throw for unexpected chmod errors", async () => {
-      vi.mocked(fs.writeFile).mockImplementation(
-        (
-          _path: fs.PathOrFileDescriptor,
-          _data: string | NodeJS.ArrayBufferView,
-          _options: fs.WriteFileOptions,
-          callback: fs.NoParamCallback,
-        ) => {
-          callback(null);
-        },
-      );
       vi.mocked(chmod).mockRejectedValueOnce(
         Object.assign(new Error("I/O error"), { code: "EIO" }),
       );
@@ -935,16 +906,6 @@ aws_session_token = FwoGZXIvYXdzEBYaDH+token/with+special==chars
     });
 
     it("should clean up temporary files when atomic rename fails", async () => {
-      vi.mocked(fs.writeFile).mockImplementation(
-        (
-          _path: fs.PathOrFileDescriptor,
-          _data: string | NodeJS.ArrayBufferView,
-          _options: fs.WriteFileOptions,
-          callback: fs.NoParamCallback,
-        ) => {
-          callback(null);
-        },
-      );
       vi.mocked(rename).mockRejectedValueOnce(new Error("rename failed"));
 
       await expect(
@@ -963,32 +924,112 @@ aws_session_token = FwoGZXIvYXdzEBYaDH+token/with+special==chars
     });
   });
 
+  describe("concurrent AWS file updates", () => {
+    const update = () =>
+      awsConfig.setProfileConfigValuesAsync("dev", { region: "us-west-2" });
+
+    it("leaves an existing temporary file alone if exclusive creation fails", async () => {
+      const error = Object.assign(new Error("collision"), { code: "EEXIST" });
+      vi.mocked(open).mockRejectedValueOnce(error);
+      await expect(update()).rejects.toBe(error);
+      expect(rm).not.toHaveBeenCalled();
+      expect(rename).not.toHaveBeenCalled();
+    });
+
+    it.each(["writeFile", "sync", "close"] as const)(
+      "cleans up without replacing the target if %s fails",
+      async (operation) => {
+        const failure = Object.assign(new Error("I/O error"), { code: "EIO" });
+        temporaryFile[operation].mockRejectedValueOnce(failure);
+        await expect(update()).rejects.toBe(failure);
+        expect(temporaryFile.close).toHaveBeenCalledTimes(1);
+        expect(rm).toHaveBeenCalledWith(expect.stringMatching(/\.tmp$/), {
+          force: true,
+        });
+        expect(rename).not.toHaveBeenCalled();
+      },
+    );
+
+    it("still writes when the filesystem does not implement fsync", async () => {
+      temporaryFile.sync.mockRejectedValueOnce(
+        Object.assign(new Error("unsupported"), { code: "ENOTSUP" }),
+      );
+      await update();
+      expect(rename).toHaveBeenCalledTimes(1);
+    });
+
+    it.skipIf(!supportsPermissionHardening)(
+      "does not retry a completed rename when directory sync fails",
+      async () => {
+        parentDirectory.sync.mockRejectedValueOnce(new Error("unsupported"));
+        await update();
+        expect(parentDirectory.close).toHaveBeenCalledTimes(1);
+        expect(rename).toHaveBeenCalledTimes(1);
+        expect(rm).not.toHaveBeenCalled();
+      },
+    );
+
+    it("reapplies an edit to the latest bytes, even after a same-size change", async () => {
+      const initial = "[profile other]\r\nregion=us-east-1\r\n";
+      const changed = initial.replace("east", "west");
+      vi.mocked(readFile)
+        .mockResolvedValueOnce(Buffer.from(initial))
+        .mockResolvedValue(Buffer.from(changed));
+
+      await update();
+
+      expect(temporaryFile.writeFile).toHaveBeenCalledTimes(2);
+      expect(temporaryFile.writeFile).toHaveBeenLastCalledWith(
+        expect.stringContaining(changed),
+      );
+      expect(temporaryFile.writeFile).toHaveBeenLastCalledWith(
+        expect.stringContaining("[profile dev]\r\nregion=us-west-2"),
+      );
+      expect(rm).toHaveBeenCalledTimes(1);
+      expect(rename).toHaveBeenCalledTimes(1);
+    });
+
+    it("distinguishes an absent file from an empty one created mid-save", async () => {
+      vi.mocked(readFile)
+        .mockRejectedValueOnce(Object.assign(new Error(), { code: "ENOENT" }))
+        .mockResolvedValue(Buffer.alloc(0));
+      await update();
+      expect(temporaryFile.writeFile).toHaveBeenCalledTimes(2);
+      expect(rename).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not recreate a credentials file removed during a deletion", async () => {
+      vi.mocked(readFile)
+        .mockResolvedValueOnce(Buffer.from("[old]\nregion=us-east-1\n"))
+        .mockRejectedValueOnce(Object.assign(new Error(), { code: "ENOENT" }))
+        .mockRejectedValueOnce(Object.assign(new Error(), { code: "ENOENT" }));
+      await awsConfig.removeProfileCredentialsAsync("old");
+      expect(rm).toHaveBeenCalledTimes(1);
+      expect(rename).not.toHaveBeenCalled();
+    });
+
+    it("leaves a repeatedly changing file alone after three attempts", async () => {
+      let revision = 0;
+      vi.mocked(readFile).mockImplementation(async () =>
+        Buffer.from("# version " + ++revision + "\n"),
+      );
+      await expect(update()).rejects.toThrow(/changed repeatedly/);
+      expect(rm).toHaveBeenCalledTimes(3);
+      expect(rename).not.toHaveBeenCalled();
+    });
+
+    it("does not replace the file if the final read fails", async () => {
+      vi.mocked(readFile)
+        .mockResolvedValueOnce(Buffer.alloc(0))
+        .mockRejectedValueOnce(new Error("read failed"));
+      await expect(update()).rejects.toThrow("read failed");
+      expect(rm).toHaveBeenCalledTimes(1);
+      expect(rename).not.toHaveBeenCalled();
+    });
+  });
+
   describe("setProfileConfigValuesAsync", () => {
     it("should set config values for default profile with correct section name", async () => {
-      let writtenData = "";
-
-      vi.mocked(fs.readFile).mockImplementation(
-        (
-          _path: fs.PathOrFileDescriptor,
-          _encoding: BufferEncoding | fs.ObjectEncodingOptions,
-          callback: (err: NodeJS.ErrnoException | null, data?: string) => void,
-        ) => {
-          callback(null, "");
-        },
-      );
-
-      vi.mocked(fs.writeFile).mockImplementation(
-        (
-          _path: fs.PathOrFileDescriptor,
-          data: string | NodeJS.ArrayBufferView,
-          _options: fs.WriteFileOptions,
-          callback: fs.NoParamCallback,
-        ) => {
-          writtenData = data.toString();
-          callback(null);
-        },
-      );
-
       await awsConfig.setProfileConfigValuesAsync("default", {
         azure_tenant_id: "new-tenant",
         azure_app_id_uri: "https://new-app.example.com",
@@ -999,8 +1040,9 @@ aws_session_token = FwoGZXIvYXdzEBYaDH+token/with+special==chars
         region: "us-west-2",
       });
 
-      expect(fs.writeFile).toHaveBeenCalled();
+      expect(temporaryFile.writeFile).toHaveBeenCalled();
       // Default profile should use [default] section (not [profile default])
+      const [[writtenData]] = temporaryFile.writeFile.mock.calls;
       expect(writtenData).toContain("[default]");
       expect(writtenData).not.toContain("[profile default]");
       expect(writtenData).toContain("azure_tenant_id=new-tenant");
@@ -1011,33 +1053,12 @@ aws_session_token = FwoGZXIvYXdzEBYaDH+token/with+special==chars
     });
 
     it("should set config values for named profile with correct section name", async () => {
-      let writtenData = "";
       const existingConfig = `
 [default]
 region = us-east-1
 `;
 
-      vi.mocked(fs.readFile).mockImplementation(
-        (
-          _path: fs.PathOrFileDescriptor,
-          _encoding: BufferEncoding | fs.ObjectEncodingOptions,
-          callback: (err: NodeJS.ErrnoException | null, data?: string) => void,
-        ) => {
-          callback(null, existingConfig);
-        },
-      );
-
-      vi.mocked(fs.writeFile).mockImplementation(
-        (
-          _path: fs.PathOrFileDescriptor,
-          data: string | NodeJS.ArrayBufferView,
-          _options: fs.WriteFileOptions,
-          callback: fs.NoParamCallback,
-        ) => {
-          writtenData = data.toString();
-          callback(null);
-        },
-      );
+      vi.mocked(readFile).mockResolvedValue(Buffer.from(existingConfig));
 
       await awsConfig.setProfileConfigValuesAsync("myprofile", {
         azure_tenant_id: "my-tenant",
@@ -1049,8 +1070,9 @@ region = us-east-1
         region: "eu-west-1",
       });
 
-      expect(fs.writeFile).toHaveBeenCalled();
+      expect(temporaryFile.writeFile).toHaveBeenCalled();
       // Named profile should use [profile myprofile] section
+      const [[writtenData]] = temporaryFile.writeFile.mock.calls;
       expect(writtenData).toContain("[profile myprofile]");
       expect(writtenData).toContain("azure_tenant_id=my-tenant");
       // Should preserve existing default section
@@ -1058,7 +1080,6 @@ region = us-east-1
     });
 
     it("should merge with existing profile values", async () => {
-      let writtenData = "";
       const existingConfig = `
 [profile existing]
 azure_tenant_id = old-tenant
@@ -1066,27 +1087,7 @@ azure_app_id_uri = https://old-app.example.com
 custom_field = should-be-preserved
 `;
 
-      vi.mocked(fs.readFile).mockImplementation(
-        (
-          _path: fs.PathOrFileDescriptor,
-          _encoding: BufferEncoding | fs.ObjectEncodingOptions,
-          callback: (err: NodeJS.ErrnoException | null, data?: string) => void,
-        ) => {
-          callback(null, existingConfig);
-        },
-      );
-
-      vi.mocked(fs.writeFile).mockImplementation(
-        (
-          _path: fs.PathOrFileDescriptor,
-          data: string | NodeJS.ArrayBufferView,
-          _options: fs.WriteFileOptions,
-          callback: fs.NoParamCallback,
-        ) => {
-          writtenData = data.toString();
-          callback(null);
-        },
-      );
+      vi.mocked(readFile).mockResolvedValue(Buffer.from(existingConfig));
 
       await awsConfig.setProfileConfigValuesAsync("existing", {
         azure_tenant_id: "updated-tenant",
@@ -1098,8 +1099,9 @@ custom_field = should-be-preserved
         region: "ap-southeast-1",
       });
 
-      expect(fs.writeFile).toHaveBeenCalled();
+      expect(temporaryFile.writeFile).toHaveBeenCalled();
       // Should update existing values
+      const [[writtenData]] = temporaryFile.writeFile.mock.calls;
       expect(writtenData).toContain("azure_tenant_id=updated-tenant");
       expect(writtenData).toContain(
         "azure_app_id_uri=https://updated-app.example.com",
@@ -1109,105 +1111,46 @@ custom_field = should-be-preserved
     });
 
     it("should remove keys whose value is undefined", async () => {
-      let writtenData = "";
       const existingConfig = `
 [profile existing]
 azure_tenant_id = old-tenant
 credential_process = az2aws --profile existing --credential-process
 `;
 
-      vi.mocked(fs.readFile).mockImplementation(
-        (
-          _path: fs.PathOrFileDescriptor,
-          _encoding: BufferEncoding | fs.ObjectEncodingOptions,
-          callback: (err: NodeJS.ErrnoException | null, data?: string) => void,
-        ) => {
-          callback(null, existingConfig);
-        },
-      );
-
-      vi.mocked(fs.writeFile).mockImplementation(
-        (
-          _path: fs.PathOrFileDescriptor,
-          data: string | NodeJS.ArrayBufferView,
-          _options: fs.WriteFileOptions,
-          callback: fs.NoParamCallback,
-        ) => {
-          writtenData = data.toString();
-          callback(null);
-        },
-      );
+      vi.mocked(readFile).mockResolvedValue(Buffer.from(existingConfig));
 
       await awsConfig.setProfileConfigValuesAsync("existing", {
         azure_tenant_id: "updated-tenant",
         credential_process: undefined,
       });
 
-      expect(fs.writeFile).toHaveBeenCalled();
+      expect(temporaryFile.writeFile).toHaveBeenCalled();
+      const [[writtenData]] = temporaryFile.writeFile.mock.calls;
       expect(writtenData).toContain("azure_tenant_id=updated-tenant");
       expect(writtenData).not.toContain("credential_process");
       expect(writtenData).not.toContain("undefined");
     });
 
     it("should keep keys that are simply omitted from the values", async () => {
-      let writtenData = "";
       const existingConfig = `
 [profile existing]
 azure_tenant_id = old-tenant
 credential_process = aws-vault export --format=json existing
 `;
 
-      vi.mocked(fs.readFile).mockImplementation(
-        (
-          _path: fs.PathOrFileDescriptor,
-          _encoding: BufferEncoding | fs.ObjectEncodingOptions,
-          callback: (err: NodeJS.ErrnoException | null, data?: string) => void,
-        ) => {
-          callback(null, existingConfig);
-        },
-      );
-
-      vi.mocked(fs.writeFile).mockImplementation(
-        (
-          _path: fs.PathOrFileDescriptor,
-          data: string | NodeJS.ArrayBufferView,
-          _options: fs.WriteFileOptions,
-          callback: fs.NoParamCallback,
-        ) => {
-          writtenData = data.toString();
-          callback(null);
-        },
-      );
+      vi.mocked(readFile).mockResolvedValue(Buffer.from(existingConfig));
 
       await awsConfig.setProfileConfigValuesAsync("existing", {
         azure_tenant_id: "updated-tenant",
       });
 
+      const [[writtenData]] = temporaryFile.writeFile.mock.calls;
       expect(writtenData).toContain(
         "credential_process = aws-vault export --format=json existing",
       );
     });
 
     it("should write credential_process as an executable AWS command", async () => {
-      let writtenData = "";
-      vi.mocked(fs.readFile).mockImplementation(
-        (
-          _path: fs.PathOrFileDescriptor,
-          _encoding: BufferEncoding | fs.ObjectEncodingOptions,
-          callback: (err: NodeJS.ErrnoException | null, data?: string) => void,
-        ) => callback(null, writtenData),
-      );
-      vi.mocked(fs.writeFile).mockImplementation(
-        (
-          _path: fs.PathOrFileDescriptor,
-          data: string | NodeJS.ArrayBufferView,
-          _options: fs.WriteFileOptions,
-          callback: fs.NoParamCallback,
-        ) => {
-          writtenData = data.toString();
-          callback(null);
-        },
-      );
       const profileName = "team=.R&Dprod";
       const command = buildCredentialProcessCommand(profileName);
 
@@ -1215,11 +1158,19 @@ credential_process = aws-vault export --format=json existing
         credential_process: command,
       });
 
+      const [[writtenData]] = temporaryFile.writeFile.mock.calls;
       expect(writtenData).toContain("[profile team=.R&Dprod]");
       expect(writtenData).not.toContain("[profile team=\\.R&Dprod]");
       expect(writtenData).toContain(`credential_process=${command}`);
       expect(writtenData).not.toContain('credential_process="az2aws');
 
+      vi.mocked(fs.readFile).mockImplementation(
+        (
+          _path: fs.PathOrFileDescriptor,
+          _encoding: BufferEncoding | fs.ObjectEncodingOptions,
+          callback: (err: NodeJS.ErrnoException | null, data?: string) => void,
+        ) => callback(null, writtenData),
+      );
       const reloaded = await awsConfig.getProfileConfigAsync(profileName);
       expect(reloaded?.credential_process).toBe(command);
       expect(
@@ -1230,34 +1181,17 @@ credential_process = aws-vault export --format=json existing
     });
 
     it("should preserve existing dotted section paths", async () => {
-      let writtenData = "";
-      vi.mocked(fs.readFile).mockImplementation(
-        (
-          _path: fs.PathOrFileDescriptor,
-          _encoding: BufferEncoding | fs.ObjectEncodingOptions,
-          callback: (err: NodeJS.ErrnoException | null, data?: string) => void,
-        ) =>
-          callback(
-            null,
-            "[profile foo.bar]\nregion = us-east-1\n\n[sso-session corp.example]\nsso_region = us-east-1\n",
-          ),
-      );
-      vi.mocked(fs.writeFile).mockImplementation(
-        (
-          _path: fs.PathOrFileDescriptor,
-          data: string | NodeJS.ArrayBufferView,
-          _options: fs.WriteFileOptions,
-          callback: fs.NoParamCallback,
-        ) => {
-          writtenData = data.toString();
-          callback(null);
-        },
+      vi.mocked(readFile).mockResolvedValue(
+        Buffer.from(
+          "[profile foo.bar]\nregion = us-east-1\n\n[sso-session corp.example]\nsso_region = us-east-1\n",
+        ),
       );
 
       await awsConfig.setProfileConfigValuesAsync("other", {
         region: "eu-west-1",
       });
 
+      const [[writtenData]] = temporaryFile.writeFile.mock.calls;
       expect(writtenData).toContain("[profile foo.bar]");
       expect(writtenData).toContain("[sso-session corp.example]");
       expect(writtenData).not.toMatch(/^\[profile foo\]$/m);
@@ -1265,33 +1199,22 @@ credential_process = aws-vault export --format=json existing
     });
 
     it("should round-trip comment markers in section names", async () => {
-      let writtenData = "";
-      vi.mocked(fs.readFile).mockImplementation(
-        (
-          _path: fs.PathOrFileDescriptor,
-          _encoding: BufferEncoding | fs.ObjectEncodingOptions,
-          callback: (err: NodeJS.ErrnoException | null, data?: string) => void,
-        ) => callback(null, writtenData),
-      );
-      vi.mocked(fs.writeFile).mockImplementation(
-        (
-          _path: fs.PathOrFileDescriptor,
-          data: string | NodeJS.ArrayBufferView,
-          _options: fs.WriteFileOptions,
-          callback: fs.NoParamCallback,
-        ) => {
-          writtenData = data.toString();
-          callback(null);
-        },
-      );
       const profileName = String.raw`hash\path#semi;prod`;
 
       await awsConfig.setProfileConfigValuesAsync(profileName, {
         region: "us-east-1",
       });
 
+      const [[writtenData]] = temporaryFile.writeFile.mock.calls;
       expect(writtenData).toContain(
         String.raw`[profile "hash\\path#semi;prod"]`,
+      );
+      vi.mocked(fs.readFile).mockImplementation(
+        (
+          _path: fs.PathOrFileDescriptor,
+          _encoding: BufferEncoding | fs.ObjectEncodingOptions,
+          callback: (err: NodeJS.ErrnoException | null, data?: string) => void,
+        ) => callback(null, writtenData),
       );
       await expect(
         awsConfig.getProfileConfigAsync(profileName),
@@ -1301,30 +1224,7 @@ credential_process = aws-vault export --format=json existing
 
   describe("setProfileCredentialsAsync", () => {
     it("should set credentials for a profile with correct section name", async () => {
-      let writtenData = "";
       const expiration = "2024-12-31T23:59:59.000Z";
-
-      vi.mocked(fs.readFile).mockImplementation(
-        (
-          _path: fs.PathOrFileDescriptor,
-          _encoding: BufferEncoding | fs.ObjectEncodingOptions,
-          callback: (err: NodeJS.ErrnoException | null, data?: string) => void,
-        ) => {
-          callback(null, "");
-        },
-      );
-
-      vi.mocked(fs.writeFile).mockImplementation(
-        (
-          _path: fs.PathOrFileDescriptor,
-          data: string | NodeJS.ArrayBufferView,
-          _options: fs.WriteFileOptions,
-          callback: fs.NoParamCallback,
-        ) => {
-          writtenData = data.toString();
-          callback(null);
-        },
-      );
 
       await awsConfig.setProfileCredentialsAsync("default", {
         aws_access_key_id: "AKIAIOSFODNN7EXAMPLE",
@@ -1333,8 +1233,9 @@ credential_process = aws-vault export --format=json existing
         aws_expiration: expiration,
       });
 
-      expect(fs.writeFile).toHaveBeenCalled();
+      expect(temporaryFile.writeFile).toHaveBeenCalled();
       // Credentials use profile name directly as section (not [profile name])
+      const [[writtenData]] = temporaryFile.writeFile.mock.calls;
       expect(writtenData).toContain("[default]");
       expect(writtenData).toContain("aws_access_key_id=AKIAIOSFODNN7EXAMPLE");
       expect(writtenData).toContain(
@@ -1345,26 +1246,6 @@ credential_process = aws-vault export --format=json existing
     });
 
     it("should write dotted credential profile names without ini escapes", async () => {
-      let writtenData = "";
-      vi.mocked(fs.readFile).mockImplementation(
-        (
-          _path: fs.PathOrFileDescriptor,
-          _encoding: BufferEncoding | fs.ObjectEncodingOptions,
-          callback: (err: NodeJS.ErrnoException | null, data?: string) => void,
-        ) => callback(null, ""),
-      );
-      vi.mocked(fs.writeFile).mockImplementation(
-        (
-          _path: fs.PathOrFileDescriptor,
-          data: string | NodeJS.ArrayBufferView,
-          _options: fs.WriteFileOptions,
-          callback: fs.NoParamCallback,
-        ) => {
-          writtenData = data.toString();
-          callback(null);
-        },
-      );
-
       await awsConfig.setProfileCredentialsAsync("team.prod", {
         aws_access_key_id: "KEY",
         aws_secret_access_key: "secret",
@@ -1372,39 +1253,19 @@ credential_process = aws-vault export --format=json existing
         aws_expiration: "2024-12-31T23:59:59.000Z",
       });
 
+      const [[writtenData]] = temporaryFile.writeFile.mock.calls;
       expect(writtenData).toContain("[team.prod]");
       expect(writtenData).not.toContain("[team\\.prod]");
     });
 
     it("should merge with existing credentials preserving other profiles", async () => {
-      let writtenData = "";
       const existingCredentials = `
 [existing]
 aws_access_key_id = EXISTINGKEY
 aws_secret_access_key = existingsecret
 `;
 
-      vi.mocked(fs.readFile).mockImplementation(
-        (
-          _path: fs.PathOrFileDescriptor,
-          _encoding: BufferEncoding | fs.ObjectEncodingOptions,
-          callback: (err: NodeJS.ErrnoException | null, data?: string) => void,
-        ) => {
-          callback(null, existingCredentials);
-        },
-      );
-
-      vi.mocked(fs.writeFile).mockImplementation(
-        (
-          _path: fs.PathOrFileDescriptor,
-          data: string | NodeJS.ArrayBufferView,
-          _options: fs.WriteFileOptions,
-          callback: fs.NoParamCallback,
-        ) => {
-          writtenData = data.toString();
-          callback(null);
-        },
-      );
+      vi.mocked(readFile).mockResolvedValue(Buffer.from(existingCredentials));
 
       await awsConfig.setProfileCredentialsAsync("newprofile", {
         aws_access_key_id: "NEWKEY",
@@ -1413,8 +1274,9 @@ aws_secret_access_key = existingsecret
         aws_expiration: "2024-06-15T12:00:00.000Z",
       });
 
-      expect(fs.writeFile).toHaveBeenCalled();
+      expect(temporaryFile.writeFile).toHaveBeenCalled();
       // Should preserve existing profile
+      const [[writtenData]] = temporaryFile.writeFile.mock.calls;
       expect(writtenData).toContain("[existing]");
       expect(writtenData).toContain("aws_access_key_id = EXISTINGKEY");
       // Should add new profile
@@ -1425,7 +1287,6 @@ aws_secret_access_key = existingsecret
 
   describe("removeProfileCredentialsAsync", () => {
     it("should remove only the requested credentials section", async () => {
-      let writtenData = "";
       const existingCredentials = `
 [target]
 aws_access_key_id = TARGETKEY
@@ -1436,27 +1297,11 @@ aws_access_key_id = OTHERKEY
 aws_secret_access_key = other-secret
 `;
 
-      vi.mocked(fs.readFile).mockImplementation(
-        (
-          _path: fs.PathOrFileDescriptor,
-          _encoding: BufferEncoding | fs.ObjectEncodingOptions,
-          callback: (err: NodeJS.ErrnoException | null, data?: string) => void,
-        ) => callback(null, existingCredentials),
-      );
-      vi.mocked(fs.writeFile).mockImplementation(
-        (
-          _path: fs.PathOrFileDescriptor,
-          data: string | NodeJS.ArrayBufferView,
-          _options: fs.WriteFileOptions,
-          callback: fs.NoParamCallback,
-        ) => {
-          writtenData = data.toString();
-          callback(null);
-        },
-      );
+      vi.mocked(readFile).mockResolvedValue(Buffer.from(existingCredentials));
 
       await awsConfig.removeProfileCredentialsAsync("target");
 
+      const [[writtenData]] = temporaryFile.writeFile.mock.calls;
       expect(writtenData).not.toContain("[target]");
       expect(writtenData).not.toContain("TARGETKEY");
       expect(writtenData).toContain("[other]");
@@ -1464,17 +1309,13 @@ aws_secret_access_key = other-secret
     });
 
     it("should not rewrite the file when the profile is absent", async () => {
-      vi.mocked(fs.readFile).mockImplementation(
-        (
-          _path: fs.PathOrFileDescriptor,
-          _encoding: BufferEncoding | fs.ObjectEncodingOptions,
-          callback: (err: NodeJS.ErrnoException | null, data?: string) => void,
-        ) => callback(null, "[other]\naws_access_key_id = OTHERKEY\n"),
+      vi.mocked(readFile).mockResolvedValue(
+        Buffer.from("[other]\naws_access_key_id = OTHERKEY\n"),
       );
 
       await awsConfig.removeProfileCredentialsAsync("missing");
 
-      expect(fs.writeFile).not.toHaveBeenCalled();
+      expect(temporaryFile.writeFile).not.toHaveBeenCalled();
     });
   });
 

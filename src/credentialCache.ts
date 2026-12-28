@@ -4,6 +4,7 @@ import path from "path";
 import _debug from "debug";
 import { paths } from "./paths";
 import {
+  atomicWriteTextFile,
   ProfileConfig,
   ProfileCredentials,
   refreshLimitInMs,
@@ -171,11 +172,6 @@ export const credentialCache = {
     profile: ProfileConfig,
   ): Promise<boolean> {
     const filePath = cacheFilePath(profileName);
-    const tempPath = path.join(
-      paths.az2awsCache,
-      `.${path.basename(filePath)}.${crypto.randomUUID()}.tmp`,
-    );
-
     try {
       const createdDirectory = await fs.mkdir(paths.az2awsCache, {
         recursive: true,
@@ -207,10 +203,7 @@ export const credentialCache = {
         profileName,
         credentials,
       };
-      await fs.writeFile(tempPath, JSON.stringify(contents), {
-        mode: cacheFileMode,
-      });
-      await fs.rename(tempPath, filePath);
+      await atomicWriteTextFile(filePath, JSON.stringify(contents));
       if (process.platform !== "win32") {
         // Defensive: the temp file was created with 0600, but re-apply in case
         // an earlier az2aws version left a wider mode on an existing file.
@@ -223,7 +216,6 @@ export const credentialCache = {
           error,
         )}`,
       );
-      await fs.rm(tempPath, { force: true }).catch(() => undefined);
       return false;
     }
   },

@@ -1,7 +1,7 @@
-import fs from "node:fs";
-import {
+import fs, {
   mkdir,
   mkdtemp,
+  open,
   readFile,
   rm,
   stat,
@@ -15,6 +15,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const { mockAssumeRoleWithSAML } = vi.hoisted(() => ({
   mockAssumeRoleWithSAML: vi.fn(),
 }));
+
+vi.mock(import("node:fs/promises"), async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, open: vi.fn(actual.open) };
+});
 
 vi.mock("@aws-sdk/client-sts", () => ({
   STS: class MockSTS {
@@ -178,20 +183,34 @@ describe("login integration: standard mode persists credentials to disk", () => 
       expect(stats.mode & 0o777).toBe(0o600);
     }
   }, 30_000);
+  it("keeps a concurrent edit made outside the az2aws lock", async () => {
+    const initial = "[profile other]\r\nregion=us-east-1\r\n";
+    const external = initial.replace("east", "west");
+    await writeFile(configPath, initial);
+    vi.mocked(open).mockImplementationOnce(async (file, flags, mode) => {
+      // Simulate another editor after our read, before the temporary file is ready.
+      await writeFile(configPath, external);
+      return fs.open(file, flags, mode);
+    });
+    const { awsConfig } = await import("./awsConfig");
+    await awsConfig.setProfileConfigValuesAsync("dev", { region: "eu-west-1" });
+    const saved = await readFile(configPath, "utf8");
+    expect(saved).toContain(external);
+    expect(saved).toContain("[profile dev]\r\nregion=eu-west-1");
+    expect(await fs.readdir(path.dirname(configPath))).toEqual(["config"]);
+  });
+
   it.skipIf(process.platform === "win32")(
     "creates credential temporary files with private permissions before chmod",
     async () => {
-      const realWriteFile = fs.writeFile;
       let initialMode: number | undefined;
-      vi.spyOn(fs, "writeFile").mockImplementation(
-        (file, data, options, callback) => {
-          realWriteFile(file, data, options, (error) => {
-            if (!error && String(file).endsWith(".tmp"))
-              initialMode = fs.statSync(file as string).mode & 0o777;
-            callback(error);
-          });
-        },
-      );
+      vi.mocked(open).mockImplementationOnce(async (file, flags, mode) => {
+        const handle = await fs.open(file, flags, mode);
+        if (String(file).endsWith(".tmp")) {
+          initialMode = (await handle.stat()).mode & 0o777;
+        }
+        return handle;
+      });
       const { awsConfig } = await import("./awsConfig");
       await awsConfig.setProfileCredentialsAsync("permissions", {
         aws_access_key_id: "DUMMY",

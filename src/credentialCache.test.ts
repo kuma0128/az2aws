@@ -1,8 +1,9 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import {
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import fs, {
   chmod,
   mkdir,
   mkdtemp,
+  open,
   readdir,
   rm,
   stat,
@@ -14,6 +15,11 @@ import path from "node:path";
 import { credentialCache as credentialCacheImplementation } from "./credentialCache";
 import type { ProfileConfig, ProfileCredentials } from "./awsConfig";
 import { paths } from "./paths";
+
+vi.mock(import("node:fs/promises"), async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, open: vi.fn(actual.open) };
+});
 
 const originalCacheDir = paths.az2awsCache;
 const originalConfigPath = paths.config;
@@ -428,6 +434,31 @@ describe("credentialCache", () => {
       expect((await stat(paths.az2awsCache)).mode & 0o777).toBe(0o700);
     },
   );
+
+  it("keeps the previous entry if the new cache file cannot be synced", async () => {
+    const previous = credentialsExpiringIn(60);
+    await credentialCache.setCachedCredentialsAsync("default", previous);
+    vi.mocked(open).mockImplementationOnce(async (file, flags, mode) => {
+      const handle = await fs.open(file, flags, mode);
+      vi.spyOn(handle, "sync").mockRejectedValueOnce(
+        Object.assign(new Error("I/O error"), { code: "EIO" }),
+      );
+      return handle;
+    });
+
+    await expect(
+      credentialCache.setCachedCredentialsAsync(
+        "default",
+        credentialsExpiringIn(120),
+      ),
+    ).resolves.toBe(false);
+    expect(
+      await credentialCache.getValidCachedCredentialsAsync("default"),
+    ).toEqual(previous);
+    expect(await readdir(paths.az2awsCache)).toEqual([
+      path.basename(findCacheFileAsync("default")),
+    ]);
+  });
 
   it("should report write failures without throwing", async () => {
     // Point the cache directory below a regular file so mkdir fails.

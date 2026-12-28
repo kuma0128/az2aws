@@ -283,10 +283,12 @@ Use `--force-refresh` to bypass the cache. Concurrent refreshes sharing a saved
 browser profile wait for one another and recheck the cache after acquiring the
 lock. Config and credentials updates also use process locks, preserve unrelated
 settings and comments, and create temporary credential files with `0600`
-permissions. Locks are kept beside the protected resource and are recovered
-after a crashed process stops refreshing them. Profiles wired to
-credential_process intentionally do **not** get static keys written to
-`~/.aws/credentials`: static keys there would take precedence over
+permissions. If az2aws detects an external edit before replacing a file, it
+reapplies the profile change to the latest contents. After three conflicting
+attempts, it stops and asks you to retry. Locks are kept beside the protected
+resource and are recovered after a crashed process stops refreshing them.
+Profiles wired to credential_process intentionally do **not** get static keys
+written to `~/.aws/credentials`: static keys there would take precedence over
 credential_process and keep serving stale credentials after expiry. When
 wiring an existing profile, az2aws removes its old static credentials only
 after the initial login has durably populated the cache.
