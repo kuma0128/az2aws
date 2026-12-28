@@ -1,5 +1,17 @@
 # Changelog
 
+## [2.2.5](https://github.com/kuma0128/az2aws/compare/v2.2.4...v2.2.5) (2026-12-28)
+
+
+### Bug Fixes
+
+* keep the azaws session duration when configuring a profile ([#351](https://github.com/kuma0128/az2aws/issues/351)) ([c2874cd](https://github.com/kuma0128/az2aws/commit/c2874cd3fb530c5bc5fffdaccc65f7152ea765d8))
+* package Windows standalone builds as ZIP archives ([#347](https://github.com/kuma0128/az2aws/issues/347)) ([8c71e03](https://github.com/kuma0128/az2aws/commit/8c71e03b2ce2b11b4498370dc8b73deeea389512))
+* preserve concurrent edits when updating AWS profiles ([#350](https://github.com/kuma0128/az2aws/issues/350)) ([c19328d](https://github.com/kuma0128/az2aws/commit/c19328d300d1ad0b907b55014bfae3008fa240f0))
+* preserve fragments in app IDs saved by azaws ([#346](https://github.com/kuma0128/az2aws/issues/346)) ([9c48eea](https://github.com/kuma0128/az2aws/commit/9c48eeaed55c11d9f03b637c1bedc4c0cd3f36fe))
+* share credential refreshes, clean up Chrome, escape SAML and expand home paths ([#357](https://github.com/kuma0128/az2aws/issues/357)) ([a78a0fc](https://github.com/kuma0128/az2aws/commit/a78a0fc6d195687b2b6227a6178723d4c842cc62))
+* validate update check versions before caching or display ([#353](https://github.com/kuma0128/az2aws/issues/353)) ([a3c25db](https://github.com/kuma0128/az2aws/commit/a3c25db8f591eafa5a5c5db19cc455f28aa6492c))
+
 ## [2.2.4](https://github.com/kuma0128/az2aws/compare/v2.2.3...v2.2.4) (2026-12-14)
 
 
