@@ -75,6 +75,7 @@ describe("login integration: standard mode persists credentials to disk", () => 
   });
 
   afterEach(async () => {
+    vi.mocked(open).mockReset();
     vi.restoreAllMocks();
     process.env = { ...originalEnv };
     await rm(tempDir, { recursive: true, force: true });
@@ -177,19 +178,24 @@ describe("login integration: standard mode persists credentials to disk", () => 
     );
 
     // Verify the real FS preserves 0600 through the atomic rename in
-    // awsConfig._saveAsync — fs-mocked unit tests cannot catch regressions here.
+    // awsConfig._saveTextAsync — fs-mocked unit tests cannot catch regressions here.
     if (process.platform !== "win32") {
       const stats = await stat(credentialsPath);
       expect(stats.mode & 0o777).toBe(0o600);
     }
   }, 30_000);
+
   it("keeps a concurrent edit made outside the az2aws lock", async () => {
     const initial = "[profile other]\r\nregion=us-east-1\r\n";
     const external = initial.replace("east", "west");
     await writeFile(configPath, initial);
-    vi.mocked(open).mockImplementationOnce(async (file, flags, mode) => {
-      // Simulate another editor after our read, before the temporary file is ready.
-      await writeFile(configPath, external);
+    let edited = false;
+    vi.mocked(open).mockImplementation(async (file, flags, mode) => {
+      if (flags === "wx" && !edited) {
+        // Simulate another editor between the first read and the rename.
+        await writeFile(configPath, external);
+        edited = true;
+      }
       return fs.open(file, flags, mode);
     });
     const { awsConfig } = await import("./awsConfig");
@@ -204,9 +210,9 @@ describe("login integration: standard mode persists credentials to disk", () => 
     "creates credential temporary files with private permissions before chmod",
     async () => {
       let initialMode: number | undefined;
-      vi.mocked(open).mockImplementationOnce(async (file, flags, mode) => {
+      vi.mocked(open).mockImplementation(async (file, flags, mode) => {
         const handle = await fs.open(file, flags, mode);
-        if (String(file).endsWith(".tmp")) {
+        if (flags === "wx" && String(file).endsWith(".tmp")) {
           initialMode = (await handle.stat()).mode & 0o777;
         }
         return handle;

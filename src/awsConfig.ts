@@ -113,18 +113,18 @@ async function syncDirectory(directory: string): Promise<void> {
   if (process.platform === "win32") return;
   const handle = await open(directory, "r");
   try {
-    await handle.sync();
+    await syncFile(handle);
   } finally {
     await handle.close();
   }
 }
 
-/** Write a private file. Return false if the caller declined the replacement. */
+/** Only a conflict is safe to retry. An unconfirmed rename is already visible. */
 export async function atomicWriteTextFile(
   targetPath: string,
   text: string,
   canReplace?: () => Promise<boolean>,
-): Promise<boolean> {
+): Promise<"saved" | "conflict" | "unconfirmed"> {
   const targetDir = path.dirname(targetPath);
   const tempPath = path.join(
     targetDir,
@@ -138,15 +138,24 @@ export async function atomicWriteTextFile(
       await file.writeFile(text);
       await hardenPathPermissions(tempPath, awsFileMode);
       await syncFile(file);
-    } finally {
-      await file.close();
+    } catch (error) {
+      await file.close().catch(() => undefined);
+      throw error;
     }
-    if (canReplace && !(await canReplace())) return false;
+    await file.close();
+    if (canReplace && !(await canReplace())) return "conflict";
     await rename(tempPath, targetPath);
     replaced = true;
-    // The replacement is visible already, even if directory sync is unsupported.
-    await syncDirectory(targetDir).catch(() => undefined);
-    return true;
+    try {
+      await syncDirectory(targetDir);
+      return "saved";
+    } catch (error) {
+      debug(
+        "Failed to sync the parent directory after rename: %s",
+        (error as NodeJS.ErrnoException).code,
+      );
+      return "unconfirmed";
+    }
   } finally {
     if (!replaced) await rm(tempPath, { force: true }).catch(() => undefined);
   }
@@ -430,8 +439,8 @@ export const awsConfig = {
     }
 
     debug("Writing AWS INI to file atomically");
-    if (!(await atomicWriteTextFile(targetPath, text, canReplace)))
-      return false;
+    const result = await atomicWriteTextFile(targetPath, text, canReplace);
+    if (result === "conflict") return false;
     // Defensive: atomicWriteTextFile already sets permissions on the temp file
     // before rename, but we re-apply here in case rename semantics differ across
     // platforms or file-systems.

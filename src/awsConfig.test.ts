@@ -950,6 +950,15 @@ aws_session_token = FwoGZXIvYXdzEBYaDH+token/with+special==chars
       },
     );
 
+    it("preserves the write error if closing the file also fails", async () => {
+      const failure = new Error("write failed");
+      temporaryFile.writeFile.mockRejectedValueOnce(failure);
+      temporaryFile.close.mockRejectedValueOnce(new Error("close failed"));
+      await expect(update()).rejects.toBe(failure);
+      expect(rename).not.toHaveBeenCalled();
+      expect(rm).toHaveBeenCalledTimes(1);
+    });
+
     it("still writes when the filesystem does not implement fsync", async () => {
       temporaryFile.sync.mockRejectedValueOnce(
         Object.assign(new Error("unsupported"), { code: "ENOTSUP" }),
@@ -961,7 +970,9 @@ aws_session_token = FwoGZXIvYXdzEBYaDH+token/with+special==chars
     it.skipIf(!supportsPermissionHardening)(
       "does not retry a completed rename when directory sync fails",
       async () => {
-        parentDirectory.sync.mockRejectedValueOnce(new Error("unsupported"));
+        parentDirectory.sync.mockRejectedValueOnce(
+          Object.assign(new Error("I/O error"), { code: "EIO" }),
+        );
         await update();
         expect(parentDirectory.close).toHaveBeenCalledTimes(1);
         expect(rename).toHaveBeenCalledTimes(1);

@@ -97,6 +97,8 @@ describe("credentialCache", () => {
   });
 
   afterEach(async () => {
+    vi.mocked(open).mockReset();
+    vi.restoreAllMocks();
     paths.az2awsCache = originalCacheDir;
     paths.config = originalConfigPath;
     paths.awsDir = originalAwsDir;
@@ -435,16 +437,22 @@ describe("credentialCache", () => {
     },
   );
 
+  function failSync(target: "wx" | "r", code: string) {
+    vi.mocked(open).mockImplementation(async (file, flags, mode) => {
+      const handle = await fs.open(file, flags, mode);
+      if (flags === target) {
+        vi.spyOn(handle, "sync").mockRejectedValueOnce(
+          Object.assign(new Error(code), { code }),
+        );
+      }
+      return handle;
+    });
+  }
+
   it("keeps the previous entry if the new cache file cannot be synced", async () => {
     const previous = credentialsExpiringIn(60);
     await credentialCache.setCachedCredentialsAsync("default", previous);
-    vi.mocked(open).mockImplementationOnce(async (file, flags, mode) => {
-      const handle = await fs.open(file, flags, mode);
-      vi.spyOn(handle, "sync").mockRejectedValueOnce(
-        Object.assign(new Error("I/O error"), { code: "EIO" }),
-      );
-      return handle;
-    });
+    failSync("wx", "EIO");
 
     await expect(
       credentialCache.setCachedCredentialsAsync(
@@ -459,6 +467,33 @@ describe("credentialCache", () => {
       path.basename(findCacheFileAsync("default")),
     ]);
   });
+
+  it.skipIf(isWindows)(
+    "reports a directory I/O failure even when the new cache entry is visible",
+    async () => {
+      const credentials = credentialsExpiringIn(60);
+      failSync("r", "EIO");
+      await expect(
+        credentialCache.setCachedCredentialsAsync("default", credentials),
+      ).resolves.toBe(false);
+      expect(
+        await credentialCache.getValidCachedCredentialsAsync("default"),
+      ).toEqual(credentials);
+    },
+  );
+
+  it.skipIf(isWindows)(
+    "allows cache writes when directory sync is unsupported",
+    async () => {
+      failSync("r", "EINVAL");
+      await expect(
+        credentialCache.setCachedCredentialsAsync(
+          "default",
+          credentialsExpiringIn(60),
+        ),
+      ).resolves.toBe(true);
+    },
+  );
 
   it("should report write failures without throwing", async () => {
     // Point the cache directory below a regular file so mkdir fails.

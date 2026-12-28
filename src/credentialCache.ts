@@ -203,7 +203,13 @@ export const credentialCache = {
         profileName,
         credentials,
       };
-      await atomicWriteTextFile(filePath, JSON.stringify(contents));
+      const result = await atomicWriteTextFile(
+        filePath,
+        JSON.stringify(contents),
+      );
+      // A visible cache entry is not enough to retire the shared credentials
+      // if syncing the cache directory reported an I/O error.
+      if (result !== "saved") return false;
       if (process.platform !== "win32") {
         // Defensive: the temp file was created with 0600, but re-apply in case
         // an earlier az2aws version left a wider mode on an existing file.
