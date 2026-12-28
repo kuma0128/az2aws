@@ -252,6 +252,29 @@ async function startAuthenticatedProxyAsync(target: string) {
 }
 
 describe.skipIf(!systemBrowser)("login local e2e (fake IdP)", () => {
+  it("preserves Puppeteer callbacks and the error name used for browser recovery", async () => {
+    const browser = await puppeteer.launch({
+      executablePath: systemBrowser,
+      headless: true,
+      pipe: true,
+      args: ["--no-sandbox"],
+    });
+    try {
+      const page = await browser.newPage();
+      await page.setContent('<button id="continue">Continue</button>');
+      await page.click("#continue");
+      const closed = expect(
+        page.waitForRequest(() => false),
+      ).rejects.toMatchObject({
+        name: "TargetCloseError",
+      });
+      await page.close();
+      await closed;
+    } finally {
+      await browser.close();
+    }
+  }, 30_000);
+
   it.each([
     { proxy: false, incognito: false },
     { proxy: true, incognito: false },
