@@ -14,7 +14,7 @@ Run `az2aws --help` to see the options in your installed version.
 | `--mode (-m) <mode>` | `cli` (default), `gui`, or `debug` |
 | `--no-sandbox` | Disable the browser sandbox. The Docker image already sets this flag |
 | `--no-prompt` | Use defaults for role and duration. Sign-in may still require input |
-| `--no-verify-ssl` | Disable AWS SSL verification |
+| `--no-verify-ssl` | Disable certificate verification for AWS STS requests. Has no effect with `--list-roles` |
 | `--enable-chrome-seamless-sso` | Enable Microsoft Entra Seamless SSO |
 | `--no-disable-extensions` | Keep browser extensions enabled |
 | `--disable-gpu` | Disable GPU acceleration |

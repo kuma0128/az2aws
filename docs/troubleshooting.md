@@ -14,6 +14,12 @@ Run `az2aws --profile dev --list-roles` to [find the full ARN](credentials.md#mu
 even if the saved default is outdated, or use a manual
 profile without `--no-prompt` to select the role each time.
 
+## Why can I list roles but not sign in?
+
+`--list-roles` warns and skips invalid SAML mappings. If sign-in stops with
+`Invalid role mapping in SAML response`, ask your Entra administrator to check
+that each role claim pairs one IAM role ARN with one SAML provider ARN.
+
 ## Why does the AWS CLI fail after an upgrade?
 
 If the AWS CLI cannot start az2aws, check the [executable path](credentials.md#executable-path)

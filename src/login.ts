@@ -388,12 +388,20 @@ interface Role {
 }
 
 function parseRoleMapping(value: string): Role | undefined {
-  // A role name can contain commas. Split only before the second ARN.
-  const pair = value.split(/,\s*(?=arn:)/).map((part) => part.trim());
-  if (pair.length !== 2) return;
-  const [roleArn, principalArn] = pair[0].includes(":role/")
-    ? pair
-    : [pair[1], pair[0]];
+  // Only the provider name excludes commas. A role path can even contain ",arn:".
+  const pair = value.trim();
+  const rolePrefix = /^arn:[\w-]+:iam::\d+:role\//;
+  const roleFirst = rolePrefix.test(pair);
+  const separator = roleFirst ? pair.lastIndexOf(",") : pair.indexOf(",");
+  if (separator < 0) return;
+  const left = pair.slice(0, separator).trimEnd();
+  const right = pair.slice(separator + 1).trimStart();
+  const [roleArn, principalArn] = roleFirst ? [left, right] : [right, left];
+  if (
+    !rolePrefix.test(roleArn) ||
+    !/^arn:[\w-]+:iam::\d+:saml-provider\/[^,]+$/.test(principalArn)
+  )
+    return;
   return { roleArn, principalArn };
 }
 

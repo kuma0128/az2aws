@@ -1110,9 +1110,9 @@ describe("login", () => {
     });
 
     it.each([true, false])(
-      "accepts the exact listed ARN at login when the name contains a comma (role first = %s)",
+      "preserves commas in role paths and names when listing and signing in (role first = %s)",
       async (roleFirst) => {
-        const roleArn = prefix + "role/Project/Analyst,Read";
+        const roleArn = prefix + "role/Project,arn:archive/Analyst,Read";
         const assertion = encode([
           roleFirst ? `${roleArn}, ${provider}` : `${provider}, ${roleArn}`,
         ]);
@@ -1212,6 +1212,16 @@ describe("login", () => {
       );
       expect(console.log).not.toHaveBeenCalled();
       expect(console.warn).not.toHaveBeenCalled();
+    });
+
+    it("stops sign-in if a mapping pairs two providers instead of a role and provider", () => {
+      const assertion = encode([
+        `${prefix}role/Reader,${provider}`,
+        `${provider},${provider}`,
+      ]);
+      expect(() => login._parseRolesFromSamlResponse(assertion)).toThrow(
+        "Invalid role mapping in SAML response.",
+      );
     });
 
     it("reports only the count when all role mappings are invalid", async () => {
@@ -4865,35 +4875,49 @@ describe("login", () => {
       });
     });
 
-    it("routes role discovery prompts to stderr while holding the saved browser lock", async () => {
-      const page = createMockPage();
-      mockPuppeteerLaunch.mockResolvedValue(createMockBrowser(page));
-      page.$.mockImplementation(async (selector: string) =>
-        selector.includes("loginfmt") ? {} : null,
-      );
-      vi.mocked(awsConfig.getProfileConfigAsync).mockResolvedValue({
-        azure_tenant_id: "tenant",
-        azure_app_id_uri: "app",
-        azure_default_username: "",
-        azure_default_role_arn: "",
-        azure_default_duration_hours: "1",
-        azure_default_remember_me: true,
-        region: "us-east-1",
-      });
-      const stop = new Error("Reached the interactive prompt");
-      const prompt = vi.fn().mockRejectedValue(stop);
-      vi.mocked(inquirer.createPromptModule).mockReturnValue(
-        prompt as unknown as typeof inquirer.prompt,
-      );
-      vi.spyOn(console, "error").mockImplementation(() => {});
-      await expect(login.listRolesAsync("dev", "cli")).rejects.toBe(stop);
-      expect(inquirer.createPromptModule).toHaveBeenCalledWith({
-        output: process.stderr,
-      });
-      expect(prompt).toHaveBeenCalledOnce();
-      expect(inquirer.prompt).not.toHaveBeenCalled();
-      expect(withFileLock).toHaveBeenCalledOnce();
-    });
+    it.each([
+      "username input",
+      "account selection",
+      "password input",
+      "TFA code input",
+    ])(
+      "routes the %s prompt to stderr while holding the saved browser lock",
+      async (name) => {
+        const page = {
+          ...createMockPage(),
+          evaluate: vi.fn().mockResolvedValue("Account"),
+        };
+        mockPuppeteerLaunch.mockResolvedValue(createMockBrowser(page));
+        const state = states.find((state) => state.name === name);
+        if (!state) throw new Error(`Missing login state: ${name}`);
+        const selectors = [state.selector, "#aadTileTitle", "#msaTileTitle"];
+        page.$.mockImplementation(async (selector: string) =>
+          selectors.includes(selector) ? {} : null,
+        );
+        vi.mocked(awsConfig.getProfileConfigAsync).mockResolvedValue({
+          azure_tenant_id: "tenant",
+          azure_app_id_uri: "app",
+          azure_default_username: "",
+          azure_default_role_arn: "",
+          azure_default_duration_hours: "1",
+          azure_default_remember_me: true,
+          region: "us-east-1",
+        });
+        const stop = new Error("Reached the interactive prompt");
+        const prompt = vi.fn().mockRejectedValue(stop);
+        vi.mocked(inquirer.createPromptModule).mockReturnValueOnce(
+          prompt as unknown as typeof inquirer.prompt,
+        );
+        vi.spyOn(console, "error").mockImplementation(() => {});
+        await expect(login.listRolesAsync("dev", "cli")).rejects.toBe(stop);
+        expect(inquirer.createPromptModule).toHaveBeenCalledWith({
+          output: process.stderr,
+        });
+        expect(prompt).toHaveBeenCalledOnce();
+        expect(inquirer.prompt).not.toHaveBeenCalled();
+        expect(withFileLock).toHaveBeenCalledOnce();
+      },
+    );
 
     it.each([true, false])(
       "should not capture a screenshot by default (headless=%s)",

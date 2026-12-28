@@ -50,7 +50,7 @@ it("prints only role ARNs and leaves AWS files untouched with --list-roles", asy
           AWS_CONFIG_FILE: configFile,
           AWS_SHARED_CREDENTIALS_FILE: path.join(dir, "credentials"),
           AZ2AWS_CACHE_DIR: path.join(dir, "cache"),
-          AZ2AWS_FAKE_LATEST_VERSION: "0.0.0",
+          AZ2AWS_FAKE_LATEST_VERSION: "99.0.0",
         },
       },
     );
@@ -58,6 +58,7 @@ it("prints only role ARNs and leaves AWS files untouched with --list-roles", asy
     expect(child.status).toBe(0);
     expect(child.stdout).toBe(role + "\n");
     expect(child.stderr).toContain("Logging in with profile 'test'");
+    expect(child.stderr).not.toContain("Update available!");
     expect(child.stderr).not.toContain(provider);
     expect(child.stderr).not.toContain(assertion);
     expect(await fs.readFile(configFile, "utf8")).toBe(config);
