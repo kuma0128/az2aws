@@ -35,6 +35,17 @@ export function parseAwsIni(
   source: string,
   type: AwsFileType,
 ): Record<string, unknown> {
+  // azaws uses go-ini, which wraps app IDs containing # or ; in backticks.
+  // Quote those values for npm ini before it interprets either as a comment.
+  if (type === "config") {
+    source = source.replace(
+      /^([ \t]*azure_app_id(?:_uri)?[ \t]*=[ \t]*)`([^`\r\n]*)`[ \t]*(?:[;#][^\r\n]*)?$/gm,
+      // Preserve ini's existing escapes in hand-written profiles.
+      (_line, prefix: string, value: string) =>
+        prefix + JSON.stringify(value.replace(/\\([\\;#])/g, "$1")),
+    );
+  }
+
   // Shield section names from npm ini's dot nesting and comment handling.
   // AWS credential section names are literal; config profile names may be quoted.
   const names = new Map<string, string>();
