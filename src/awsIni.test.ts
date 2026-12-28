@@ -1,5 +1,34 @@
 import { describe, expect, it } from "vitest";
-import { updateAwsIni } from "./awsIni";
+import { parseAwsIni, updateAwsIni } from "./awsIni";
+
+describe("AWS INI parsing", () => {
+  it("keeps the fragment of an app ID saved by azaws", () => {
+    const source = [
+      "[profile azaws]",
+      "azure_app_id         = `https://signin.aws.amazon.com/saml#example`",
+      "azure_duration_hours = 8",
+      "[default]",
+      "azure_app_id_uri = `https://example.org/a;b#c` ; note",
+    ].join("\r\n");
+    expect(parseAwsIni(source, "config")).toEqual({
+      "profile azaws": {
+        azure_app_id: "https://signin.aws.amazon.com/saml#example",
+        azure_duration_hours: "8",
+      },
+      default: { azure_app_id_uri: "https://example.org/a;b#c" },
+    });
+  });
+
+  it("preserves existing INI escaping and comments outside backticks", () => {
+    const source =
+      "[default]\nazure_app_id = https://example.org/saml\\#dev\n" +
+      "azure_app_id_uri = https://example.org/test # comment\n";
+    expect(parseAwsIni(source, "config").default).toEqual({
+      azure_app_id: "https://example.org/saml#dev",
+      azure_app_id_uri: "https://example.org/test",
+    });
+  });
+});
 
 describe("AWS INI edits", () => {
   it("preserves nested settings and comments byte-for-byte, including in the edited profile", () => {

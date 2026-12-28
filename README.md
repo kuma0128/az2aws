@@ -319,12 +319,13 @@ Example stdout payload:
 
 #### azaws compatibility
 
-az2aws can reuse AWS CLI profiles created by the `azaws` OSS tool, such as
-[`frontchug/azaws`](https://github.com/frontchug/azaws):
+az2aws can read AWS CLI profiles saved by
+[`knqyf263/azaws`](https://github.com/knqyf263/azaws).
+Keep the backticks that azaws writes around App ID URIs containing `#` or `;`.
 
     [profile azaws-prod]
     azure_tenant_id = 00000000-0000-0000-0000-000000000000
-    azure_app_id = https://signin.aws.amazon.com/saml\#example-prod
+    azure_app_id = `https://signin.aws.amazon.com/saml#example-prod`
     azure_duration_hours = 12
     region = ap-northeast-1
 
@@ -339,7 +340,7 @@ make non-interactive runs deterministic:
 
     [profile azaws-prod]
     azure_tenant_id = 00000000-0000-0000-0000-000000000000
-    azure_app_id = https://signin.aws.amazon.com/saml\#example-prod
+    azure_app_id = `https://signin.aws.amazon.com/saml#example-prod`
     azure_default_role_arn = arn:aws:iam::123456789012:role/Az2awsSourceRole
     azure_duration_hours = 12
 
@@ -504,7 +505,7 @@ Microsoft Entra admin center:
 - `azure_app_id_uri`: Enterprise applications > your AWS app > Single sign-on >
   Basic SAML Configuration > Identifier (Entity ID)
 
-If the App ID URI contains `#`, escape it in `~/.aws/config`, for example:
+If you enter an unquoted App ID URI in `~/.aws/config`, escape any `#`:
 
     azure_app_id_uri = https://signin.aws.amazon.com/saml\#example-app
 
