@@ -1,7 +1,7 @@
 {
   "name": "az2aws",
   "version": "2.2.4",
-  "description": "Use Azure AD SSO to log into the AWS CLI. A modern, actively maintained alternative to aws-azure-login.",
+  "description": "Microsoft Entra ID (Azure AD) SSO for the AWS CLI and SDKs with SAML, MFA and named profiles.",
   "main": "lib/index.js",
   "author": {
     "name": "az2aws devs",
@@ -14,6 +14,7 @@
     "azure-ad",
     "entra-id",
     "microsoft-entra",
+    "microsoft-entra-id",
     "saml",
     "sso",
     "single-sign-on",
@@ -24,6 +25,7 @@
     "federated-login",
     "aws-cli",
     "credential-helper",
+    "credential-process",
     "sts",
     "assume-role",
     "puppeteer-core"
