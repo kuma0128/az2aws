@@ -125,9 +125,10 @@ az2aws --version
 
 If `mise use -g npm:az2aws` stops at the
 [weekly download check](https://mise.jdx.dev/dev-tools/backends/npm),
-use the GitHub command above or [install with npm directly](#npm).
+[install with npm directly](#npm). On macOS or Linux, you can also use the
+GitHub command above.
 
-After a mise upgrade, check the executable path saved for
+After upgrading az2aws with mise, check the executable path saved for
 [automatic refresh](#aws-cli-credential_process).
 
 ### Standalone binary
@@ -196,7 +197,8 @@ Run `az2aws --version` to check that the launcher is on `PATH`.
 
 The v2.2.4 image runs Chromium headlessly on Linux/amd64. These examples use
 Docker on macOS with amd64 support. Mount the same AWS directory for both
-commands. Choose a new AWS profile and answer `false` to both prompts below.
+commands. Choose an unused profile name in place of `dev-docker` and answer
+`false` to both prompts below.
 
 - **Stay logged in** — Sign in each time so the container uses a temporary
   browser profile and leaves the host's browser session alone.
@@ -210,14 +212,14 @@ to keep those files accessible to your user.
 ```sh
 mkdir -p "$HOME/.aws"
 docker run --rm -it --platform linux/amd64 -v "$HOME/.aws:/root/.aws" \
-  taiseiito1000/az2aws:2.2.4 --configure --profile dev
+  taiseiito1000/az2aws:2.2.4 --configure --profile dev-docker
 ```
 
 To sign in, run the same image with the configured profile.
 
 ```sh
 docker run --rm -it --platform linux/amd64 -v "$HOME/.aws:/root/.aws" \
-  taiseiito1000/az2aws:2.2.4 --profile dev
+  taiseiito1000/az2aws:2.2.4 --profile dev-docker
 ```
 
 The [v2.2.4 launcher](https://github.com/kuma0128/az2aws/blob/v2.2.4/docker-launch.sh)
