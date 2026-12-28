@@ -70,7 +70,27 @@ jobs:
       - run: pnpm build
       - name: Smoke-test standalone credential_process
         if: runner.os != 'Linux'
-        run: pnpm build:sea
+        run: pnpm build:sea ${{ runner.os == 'Windows' && '--archive' || '' }}
+        shell: bash
+      - name: Check the Windows ZIP with PowerShell
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $zip = Get-Item -LiteralPath dist/release/az2aws-windows-x64.zip
+          $digest = (Get-FileHash -LiteralPath $zip.FullName -Algorithm SHA256).Hash
+          if ((Get-Content -LiteralPath "$($zip.FullName).sha256" -Raw).Trim() -ne "$digest  $($zip.Name)") {
+            throw "ZIP checksum mismatch"
+          }
+          Expand-Archive -LiteralPath $zip.FullName -DestinationPath dist/unpacked
+          if (@(Get-ChildItem -LiteralPath dist/unpacked -Force -Recurse).Count -ne 3) {
+            throw "Unexpected files in Windows ZIP"
+          }
+          foreach ($file in 'az2aws.exe', 'LICENSE', 'THIRD_PARTY_NOTICES.txt') {
+            $expected = (Get-FileHash -LiteralPath "dist/sea/stage-win-x64/$file").Hash
+            if ((Get-FileHash -LiteralPath "dist/unpacked/$file").Hash -ne $expected) {
+              throw "ZIP content mismatch for $file"
+            }
+          }
 
   build-windows:
     name: build (windows-latest)
