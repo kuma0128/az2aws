@@ -505,7 +505,7 @@ Microsoft Entra admin center:
 - `azure_app_id_uri`: Enterprise applications > your AWS app > Single sign-on >
   Basic SAML Configuration > Identifier (Entity ID)
 
-If you enter an unquoted App ID URI in `~/.aws/config`, escape any `#`:
+In an unquoted App ID URI in `~/.aws/config`, write `#` as `\#` and `;` as `\;`.
 
     azure_app_id_uri = https://signin.aws.amazon.com/saml\#example-app
 

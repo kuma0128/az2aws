@@ -40,7 +40,9 @@ export function parseAwsIni(
   if (type === "config") {
     source = source.replace(
       /^([ \t]*azure_app_id(?:_uri)?[ \t]*=[ \t]*)`([^`\r\n]*)`[ \t]*(?:[;#][^\r\n]*)?$/gm,
-      (_line, prefix: string, value: string) => prefix + JSON.stringify(value),
+      // Preserve ini's existing escapes in hand-written profiles.
+      (_line, prefix: string, value: string) =>
+        prefix + JSON.stringify(value.replace(/\\([\\;#])/g, "$1")),
     );
   }
 

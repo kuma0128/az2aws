@@ -1,3 +1,4 @@
+import ini from "ini";
 import { describe, expect, it } from "vitest";
 import { parseAwsIni, updateAwsIni } from "./awsIni";
 
@@ -27,6 +28,22 @@ describe("AWS INI parsing", () => {
       azure_app_id: "https://example.org/saml#dev",
       azure_app_id_uri: "https://example.org/test",
     });
+  });
+
+  it("keeps hand-written escapes inside backticks working", () => {
+    const source = "[default]\nazure_app_id = `https://example.org/a\\;b\\#c`";
+    expect(parseAwsIni(source, "config").default).toEqual({
+      azure_app_id: "https://example.org/a;b#c",
+    });
+  });
+
+  it("leaves unrelated keys and credential files to the INI parser", () => {
+    const config = "[default]\nother = `a#b`\n";
+    const credentials = config + "azure_app_id = `a;b`\n";
+    expect(parseAwsIni(config, "config")).toEqual(ini.parse(config));
+    expect(parseAwsIni(credentials, "credentials")).toEqual(
+      ini.parse(credentials),
+    );
   });
 });
 
