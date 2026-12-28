@@ -261,8 +261,13 @@ describe.skipIf(!systemBrowser)("login local e2e (fake IdP)", () => {
     });
     try {
       const page = await browser.newPage();
-      await page.setContent('<button id="continue">Continue</button>');
+      await page.setContent(
+        '<button id="continue" onclick="this.disabled = true">Continue</button>',
+      );
       await page.click("#continue");
+      expect(await page.$eval("button", (button) => button.disabled)).toBe(
+        true,
+      );
       const closed = expect(
         page.waitForRequest(() => false),
       ).rejects.toMatchObject({
