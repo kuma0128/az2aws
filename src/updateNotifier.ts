@@ -12,6 +12,9 @@ const ANSI_YELLOW = "\u001b[33m";
 const ANSI_RESET = "\u001b[0m";
 const CONFIG_DIR_MODE = 0o700;
 const CACHE_FILE_MODE = 0o600;
+// Versions arrive from the network or the cache file and are printed to the
+// terminal, so only plain version strings are accepted.
+const VERSION_PATTERN = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?$/;
 
 type InstallMethod = "mise" | "mise-binary" | "snap" | "binary" | "unknown";
 
@@ -37,11 +40,18 @@ function getCachePath(env: NodeJS.ProcessEnv = process.env): string {
   return path.join(os.homedir(), ".config", PACKAGE_NAME, "update-check.json");
 }
 
+function isVersionString(value: unknown): value is string {
+  return typeof value === "string" && VERSION_PATTERN.test(value);
+}
+
 function readCache(env: NodeJS.ProcessEnv = process.env): CacheData | null {
   try {
     const data = fs.readFileSync(getCachePath(env), "utf-8");
     const cache = JSON.parse(data) as CacheData;
-    if (Date.now() - cache.checkedAt < CACHE_TTL_MS) {
+    if (
+      isVersionString(cache.latestVersion) &&
+      Date.now() - cache.checkedAt < CACHE_TTL_MS
+    ) {
       return cache;
     }
   } catch {
@@ -105,7 +115,10 @@ function fetchLatestVersion(): Promise<string> {
       });
       res.on("end", () => {
         try {
-          const data = JSON.parse(body) as { version: string };
+          const data = JSON.parse(body) as { version?: unknown };
+          if (!isVersionString(data.version)) {
+            throw new Error("Unexpected version in npm registry response");
+          }
           resolve(data.version);
         } catch {
           reject(new Error("Failed to parse npm registry response"));
