@@ -69,30 +69,30 @@
     "build:sea": "node scripts/build-sea.mjs"
   },
   "dependencies": {
-    "@aws-sdk/client-sts": "^3.1009.0",
+    "@aws-sdk/client-sts": "^3.1197.0",
     "@smithy/node-http-handler": "^4.4.16",
     "commander": "^15.0.0",
     "debug": "^4.4.3",
-    "https-proxy-agent": "^9.0.0",
-    "ini": "^6.0.0",
-    "inquirer": "^14.0.1",
+    "https-proxy-agent": "^9.1.1",
+    "ini": "^7.0.0",
+    "inquirer": "^16.0.3",
     "proper-lockfile": "^4.1.2"
   },
   "devDependencies": {
     "@types/debug": "^4.1.12",
     "@types/ini": "^4.1.1",
-    "@types/node": "^26.1.0",
+    "@types/node": "^26.6.12",
     "@types/proper-lockfile": "^4.1.4",
-    "@typescript-eslint/eslint-plugin": "^8.58.0",
-    "@typescript-eslint/parser": "^8.58.0",
+    "@typescript-eslint/eslint-plugin": "^8.77.0",
+    "@typescript-eslint/parser": "^8.77.0",
     "@vitest/coverage-v8": "^5.0.5",
     "esbuild": "^0.28.1",
-    "eslint": "^10.0.3",
+    "eslint": "^10.17.0",
     "postject": "1.0.0-alpha.6",
-    "prettier": "^3.8.1",
-    "puppeteer-core": "^25.19.0",
+    "prettier": "^3.10.3",
+    "puppeteer-core": "^26.3.0",
     "typescript": "^6.0.3",
-    "vite": "^8.3.5",
+    "vite": "^8.4.6",
     "vitest": "^5.0.5"
   }
 }
