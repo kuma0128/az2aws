@@ -318,29 +318,24 @@ if (hasFlag("--archive")) {
 
   fs.rmSync(assetPath, { force: true });
   if (isWindowsTarget) {
-    // bsdtar (preinstalled on all GitHub runners) picks zip from the extension.
-    // A drive-qualified archive path (for example D:\\...) is interpreted as
-    // a remote archive by tar, so run inside the stage directory and pass a
-    // relative path with portable separators instead.
-    const relativeAssetPath = path
-      .relative(stageDir, assetPath)
-      .split(path.sep)
-      .join("/");
-    execFileSync(
-      "tar",
-      [
-        "-a",
-        "-cf",
-        relativeAssetPath,
-        binaryName,
-        "LICENSE",
-        "THIRD_PARTY_NOTICES.txt",
-      ],
-      {
-        cwd: stageDir,
-        stdio: "inherit",
-      },
-    );
+    // Git Bash can put GNU tar ahead of Windows bsdtar. GNU tar -a can
+    // silently write an uncompressed tar archive to a .zip file.
+    const files = [binaryName, "LICENSE", "THIRD_PARTY_NOTICES.txt"];
+    const options = { cwd: stageDir, stdio: "inherit" };
+    if (process.platform === "win32") {
+      const root = process.env.SystemRoot || process.env.windir;
+      if (!root)
+        throw new Error("Cannot locate Windows tar.exe without SystemRoot");
+      const tar = path.join(root, "System32", "tar.exe");
+      const relativePath = path.relative(stageDir, assetPath);
+      execFileSync(
+        tar,
+        ["--format=zip", "-cf", relativePath, ...files],
+        options,
+      );
+    } else {
+      execFileSync("zip", ["-qX", assetPath, ...files], options);
+    }
   } else {
     execFileSync(
       "tar",
@@ -359,10 +354,11 @@ if (hasFlag("--archive")) {
     );
   }
 
-  const digest = crypto
-    .createHash("sha256")
-    .update(fs.readFileSync(assetPath))
-    .digest("hex");
+  const archive = fs.readFileSync(assetPath);
+  if (isWindowsTarget && archive.readUInt32LE(0) !== 0x04034b50) {
+    throw new Error(`Missing ZIP local file header in ${assetPath}`);
+  }
+  const digest = crypto.createHash("sha256").update(archive).digest("hex");
   fs.writeFileSync(
     `${assetPath}.sha256`,
     `${digest}  ${path.basename(assetPath)}\n`,
