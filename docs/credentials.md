@@ -50,7 +50,9 @@ launching a browser. `--force-refresh` bypasses this check.
 In builds from `main` after v2.2.4, a cache hit also skips the browser lock.
 When several `credential_process` calls need the same profile and config file,
 one signs in and the others reuse the result from the cache. This also works
-without a saved browser session. A direct `az2aws --profile dev` still signs in.
+without a saved browser session. If sign-in fails or caching is unavailable,
+the next call signs in again. Each `--force-refresh` call and each direct
+`az2aws --profile dev` still signs in.
 
 ### Existing credentials
 

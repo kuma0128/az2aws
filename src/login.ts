@@ -1179,12 +1179,21 @@ export const login = {
 
       // Prevent redirection to AWS
       let samlResponseData;
+      let signInClosed = false;
       let hasDetectedCertificateAuth = false;
       const proxyAuthSessions = new WeakMap<
         HTTPRequest["client"],
         Promise<unknown>
       >();
-      const samlResponsePromise = new Promise((resolve) => {
+      const samlResponsePromise = new Promise<void>((resolve) => {
+        // A closed GUI tab or browser will never post a SAML response. Wake
+        // the waiter so the browser and its temporary profile are released.
+        const onClose = () => {
+          signInClosed = true;
+          resolve();
+        };
+        browser?.once("disconnected", onClose);
+        page.on("close", onClose);
         page.on("request", (req: HTTPRequest) => {
           const reqURL = req.url();
           const redactedURL = redactUrlForLogs(reqURL);
@@ -1265,7 +1274,7 @@ export const login = {
         let passwordSubmittedAt: number | undefined;
         let hasPrintedGuiFallbackHint = false;
         for (;;) {
-          if (samlResponseData) break;
+          if (samlResponseData || signInClosed) break;
 
           if (
             passwordSubmittedAt !== undefined &&
@@ -1361,6 +1370,9 @@ export const login = {
       }
 
       if (!samlResponseData) {
+        if (signInClosed) {
+          throw new CLIError("Browser closed before sign-in completed.");
+        }
         throw new Error("SAML response not found");
       }
 

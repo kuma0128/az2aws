@@ -3805,6 +3805,7 @@ describe("login", () => {
         newPage: vi.fn().mockResolvedValue(incognitoPage),
       };
       const mockBrowser = {
+        once: vi.fn(),
         pages: vi.fn().mockResolvedValue([defaultPage]),
         createBrowserContext: vi.fn().mockResolvedValue(mockContext),
         close: vi.fn().mockResolvedValue(undefined),
@@ -3864,6 +3865,7 @@ describe("login", () => {
         newPage: vi.fn().mockResolvedValue(incognitoPage),
       };
       const mockBrowser = {
+        once: vi.fn(),
         pages: vi.fn().mockResolvedValue([defaultPage]),
         createBrowserContext: vi.fn().mockResolvedValue(mockContext),
         close: vi.fn().mockResolvedValue(undefined),
@@ -3942,6 +3944,7 @@ describe("login", () => {
     const createMockBrowser = (
       mockPage: ReturnType<typeof createMockPage>,
     ) => ({
+      once: vi.fn(),
       pages: vi.fn().mockResolvedValue([mockPage]),
       close: vi.fn().mockResolvedValue(undefined),
     });
@@ -4313,6 +4316,7 @@ describe("login", () => {
     const createMockBrowser = (
       mockPage: ReturnType<typeof createMockPage>,
     ) => ({
+      once: vi.fn(),
       pages: vi.fn().mockResolvedValue([mockPage]),
       close: vi.fn().mockResolvedValue(undefined),
     });
@@ -4334,6 +4338,43 @@ describe("login", () => {
       });
       vi.restoreAllMocks();
     });
+
+    it.each(["close", "disconnected"])(
+      "cleans up an unfinished GUI sign-in on %s",
+      async (event) => {
+        const page = createMockPage();
+        const browser = createMockBrowser(page);
+        mockPuppeteerLaunch.mockResolvedValue(browser);
+        const result = login._performLoginAsync(
+          "https://login.example.com",
+          false,
+          false,
+          false,
+          false,
+          "",
+          undefined,
+          false,
+          false,
+          false,
+          false,
+        );
+        await page.waitForRequestInterception();
+        const listeners =
+          event === "close" ? page.on.mock.calls : browser.once.mock.calls;
+        const onClose = listeners.find(
+          ([name]) => name === event,
+        )?.[1] as () => void;
+        onClose();
+        await expect(result).rejects.toThrow(
+          "Browser closed before sign-in completed.",
+        );
+        expect(browser.close).toHaveBeenCalledOnce();
+        expect(mockFsRm).toHaveBeenCalledExactlyOnceWith(
+          "/tmp/mock-az2aws-chromium",
+          expect.objectContaining({ recursive: true, force: true }),
+        );
+      },
+    );
 
     it("should throw error when SAMLResponse is not found in postData", async () => {
       const mockPage = createMockPage();
@@ -4642,6 +4683,7 @@ describe("login", () => {
     const createMockBrowser = (
       mockPage: ReturnType<typeof createMockPage>,
     ) => ({
+      once: vi.fn(),
       pages: vi.fn().mockResolvedValue([mockPage]),
       close: vi.fn().mockResolvedValue(undefined),
     });
@@ -4980,6 +5022,7 @@ describe("login", () => {
     const createMockBrowser = (
       mockPage: ReturnType<typeof createMockPage>,
     ) => ({
+      once: vi.fn(),
       pages: vi.fn().mockResolvedValue([mockPage]),
       close: vi.fn().mockResolvedValue(undefined),
     });
