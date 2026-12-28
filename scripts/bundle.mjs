@@ -40,9 +40,11 @@ export async function buildBundle({
     format: "cjs",
     target: "node24",
     outfile,
-    minify: true,
-    // Runtime error handling compares class names such as TargetCloseError.
-    keepNames: true,
+    // Puppeteer serializes callbacks into the page. keepNames would inject
+    // a helper from the Node bundle into those callbacks. Leave identifiers
+    // intact so error names such as TargetCloseError also survive bundling.
+    minifySyntax: true,
+    minifyWhitespace: true,
     banner: {
       js: "// Dependency code bundled and minified by az2aws. See THIRD_PARTY_NOTICES.txt.",
     },
