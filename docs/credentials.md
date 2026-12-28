@@ -60,9 +60,14 @@ az2aws stores issued credentials in
 Filenames combine the profile name and active AWS config path into a
 fixed-length hash, and each entry is also bound to the effective profile
 settings. A matching entry with at least 11 minutes left is served without
-launching a browser. `--force-refresh` bypasses this check. Concurrent
-refreshes sharing a saved browser profile wait for one another and recheck
-the cache after acquiring the lock.
+launching a browser. `--force-refresh` bypasses this check.
+
+In builds from `main` after v2.2.4, a cache hit also skips the browser lock.
+When several `credential_process` calls need the same profile and config file,
+one signs in and the others reuse the result from the cache. This also works
+without a saved browser session. If sign-in fails or caching is unavailable,
+the next call signs in again. Each `--force-refresh` call and each direct
+`az2aws --profile dev` still signs in.
 
 ### Existing credentials
 

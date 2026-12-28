@@ -41,6 +41,9 @@ vi.mock("./awsConfig", () => ({
 
 vi.mock("./credentialCache", () => ({
   credentialCache: {
+    withRefreshLock: vi.fn((_profile: string, refresh: () => Promise<void>) =>
+      refresh(),
+    ),
     getValidCachedCredentialsAsync: vi.fn(),
     setCachedCredentialsAsync: vi.fn(),
     isCacheFreshAsync: vi.fn(),
@@ -64,7 +67,7 @@ const {
   const mockPuppeteerLaunch = vi.fn();
   const mockFsMkdir = vi.fn();
   const mockFsRm = vi.fn();
-  const mockFsMkdtemp = vi.fn();
+  const mockFsMkdtemp = vi.fn(() => "/tmp/mock-az2aws-chromium");
   const mockFsReadFile = vi.fn();
   const mockFsWriteFile = vi.fn();
   const mockDetectSystemChrome = vi.fn();
@@ -101,11 +104,15 @@ vi.mock("puppeteer-core", () => ({
   },
 }));
 
+vi.mock(import("node:fs"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  mkdtempSync: mockFsMkdtemp,
+}));
+
 vi.mock("fs/promises", () => ({
   default: {
     rm: mockFsRm,
     mkdir: mockFsMkdir,
-    mkdtemp: mockFsMkdtemp,
     readFile: mockFsReadFile,
     writeFile: mockFsWriteFile,
   },
@@ -531,6 +538,23 @@ describe("login", () => {
       expect(samlRequest).toContain(assertionConsumerServiceURL);
       expect(samlRequest).toContain("samlp:AuthnRequest");
       expect(samlRequest).toContain("Issuer");
+    });
+
+    it("escapes the issuer text and endpoint attribute in the actual request", async () => {
+      const url = await login._createLoginUrlAsync(
+        "https://example.com/?a=1&b=<a>\"'&amp;#team",
+        "tenant",
+        'https://example.com/saml?q="test"&lang=en',
+      );
+      const encoded = new URL(url).searchParams.get("SAMLRequest")!;
+      const { inflateRawSync } = await import("node:zlib");
+      const xml = inflateRawSync(Buffer.from(encoded, "base64")).toString();
+      expect(xml).toContain(
+        ">https://example.com/?a=1&amp;b=&lt;a&gt;&quot;&apos;&amp;amp;#team</Issuer>",
+      );
+      expect(xml).toContain(
+        'AssertionConsumerServiceURL="https://example.com/saml?q=&quot;test&quot;&amp;lang=en"',
+      );
     });
 
     it("should work with GovCloud SAML endpoint", async () => {
@@ -1812,7 +1836,65 @@ describe("login", () => {
       });
     });
 
-    it("should read a cache populated by another process only after taking the browser lock", async () => {
+    it("returns a cache hit before taking either lock for a remembered profile", async () => {
+      vi.mocked(awsConfig.getProfileConfigAsync).mockResolvedValue({
+        ...profile,
+        azure_default_remember_me: true,
+      });
+      vi.mocked(
+        credentialCache.getValidCachedCredentialsAsync,
+      ).mockResolvedValue(credentials);
+      await login.loginAsync(
+        "default",
+        "cli",
+        false,
+        true,
+        false,
+        false,
+        false,
+        false,
+        false,
+        true,
+      );
+      expect(credentialCache.withRefreshLock).not.toHaveBeenCalled();
+      expect(withFileLock).not.toHaveBeenCalled();
+      expect(console.log).toHaveBeenCalledTimes(1);
+      expect(
+        JSON.parse(vi.mocked(console.log).mock.calls[0][0] as string)
+          .AccessKeyId,
+      ).toBe(credentials.aws_access_key_id);
+    });
+
+    it("rechecks a waiting process's cache before waiting on the saved browser", async () => {
+      vi.mocked(awsConfig.getProfileConfigAsync).mockResolvedValue({
+        ...profile,
+        azure_default_remember_me: true,
+      });
+      vi.mocked(credentialCache.getValidCachedCredentialsAsync)
+        .mockResolvedValueOnce(undefined)
+        .mockResolvedValueOnce(credentials);
+      await login.loginAsync(
+        "default",
+        "cli",
+        false,
+        true,
+        false,
+        false,
+        false,
+        false,
+        false,
+        true,
+      );
+      expect(credentialCache.withRefreshLock).toHaveBeenCalledWith(
+        "default",
+        expect.any(Function),
+        expect.any(Number),
+      );
+      expect(withFileLock).not.toHaveBeenCalled();
+      expect(console.log).toHaveBeenCalledTimes(1);
+    });
+
+    it("also rechecks the cache after taking the saved browser lock", async () => {
       vi.mocked(awsConfig.getProfileConfigAsync).mockResolvedValue({
         ...profile,
         azure_default_remember_me: true,
@@ -1825,7 +1907,7 @@ describe("login", () => {
         async (_path, operation) => {
           expect(
             credentialCache.getValidCachedCredentialsAsync,
-          ).not.toHaveBeenCalled();
+          ).toHaveBeenCalledTimes(2);
           vi.mocked(
             credentialCache.getValidCachedCredentialsAsync,
           ).mockResolvedValue(credentials);
@@ -1907,6 +1989,11 @@ describe("login", () => {
       expect(
         credentialCache.getValidCachedCredentialsAsync,
       ).not.toHaveBeenCalled();
+      expect(credentialCache.withRefreshLock).toHaveBeenCalledWith(
+        "default",
+        expect.any(Function),
+        expect.any(Number),
+      );
       expect(performLoginSpy).toHaveBeenCalled();
     });
 
@@ -3370,7 +3457,7 @@ describe("login", () => {
     });
 
     it("should create a temporary profile with certificate auto-select in headless mode", async () => {
-      mockFsMkdtemp.mockResolvedValueOnce("/tmp/az2aws-chromium-test");
+      mockFsMkdtemp.mockReturnValueOnce("/tmp/az2aws-chromium-test");
       mockFsReadFile.mockRejectedValueOnce(createEnoentError());
 
       try {
@@ -3440,7 +3527,7 @@ describe("login", () => {
       );
     });
 
-    it("should not create a temporary profile in headful mode without rememberMe", async () => {
+    it("owns a temporary GUI profile without enabling certificate auto-selection", async () => {
       try {
         await login._performLoginAsync(
           "https://login.example.com",
@@ -3459,7 +3546,18 @@ describe("login", () => {
         // Expected to throw
       }
 
-      expect(mockFsMkdtemp).not.toHaveBeenCalled();
+      expect(mockFsMkdtemp).toHaveBeenCalledOnce();
+      expect(capturedLaunchArgs).toMatchObject({
+        args: expect.arrayContaining([
+          "--user-data-dir=/tmp/mock-az2aws-chromium",
+        ]),
+        handleSIGINT: false,
+        handleSIGTERM: false,
+      });
+      expect(mockFsRm).toHaveBeenCalledExactlyOnceWith(
+        "/tmp/mock-az2aws-chromium",
+        expect.objectContaining({ recursive: true, force: true }),
+      );
       expect(mockFsWriteFile).not.toHaveBeenCalled();
     });
 
@@ -3489,7 +3587,10 @@ describe("login", () => {
         // Expected to throw
       }
 
-      expect(mockFsMkdir).not.toHaveBeenCalled();
+      expect(mockFsMkdir).not.toHaveBeenCalledWith(
+        "/user/data",
+        expect.anything(),
+      );
       expect(capturedLaunchArgs).toEqual(
         expect.objectContaining({
           args: expect.not.arrayContaining([
@@ -3864,6 +3965,7 @@ describe("login", () => {
         newPage: vi.fn().mockResolvedValue(incognitoPage),
       };
       const mockBrowser = {
+        once: vi.fn(),
         pages: vi.fn().mockResolvedValue([defaultPage]),
         createBrowserContext: vi.fn().mockResolvedValue(mockContext),
         close: vi.fn().mockResolvedValue(undefined),
@@ -3923,6 +4025,7 @@ describe("login", () => {
         newPage: vi.fn().mockResolvedValue(incognitoPage),
       };
       const mockBrowser = {
+        once: vi.fn(),
         pages: vi.fn().mockResolvedValue([defaultPage]),
         createBrowserContext: vi.fn().mockResolvedValue(mockContext),
         close: vi.fn().mockResolvedValue(undefined),
@@ -4001,6 +4104,7 @@ describe("login", () => {
     const createMockBrowser = (
       mockPage: ReturnType<typeof createMockPage>,
     ) => ({
+      once: vi.fn(),
       pages: vi.fn().mockResolvedValue([mockPage]),
       close: vi.fn().mockResolvedValue(undefined),
     });
@@ -4232,7 +4336,10 @@ describe("login", () => {
         .catch((e: unknown) => e);
 
       expect(error).toBe(targetCloseError);
-      expect(mockFsRm).not.toHaveBeenCalled();
+      expect(mockFsRm).toHaveBeenCalledExactlyOnceWith(
+        "/tmp/mock-az2aws-chromium",
+        expect.anything(),
+      );
       expect(mockPuppeteerLaunch).toHaveBeenCalledTimes(1);
     });
 
@@ -4369,6 +4476,7 @@ describe("login", () => {
     const createMockBrowser = (
       mockPage: ReturnType<typeof createMockPage>,
     ) => ({
+      once: vi.fn(),
       pages: vi.fn().mockResolvedValue([mockPage]),
       close: vi.fn().mockResolvedValue(undefined),
     });
@@ -4390,6 +4498,43 @@ describe("login", () => {
       });
       vi.restoreAllMocks();
     });
+
+    it.each(["close", "disconnected"])(
+      "cleans up an unfinished GUI sign-in on %s",
+      async (event) => {
+        const page = createMockPage();
+        const browser = createMockBrowser(page);
+        mockPuppeteerLaunch.mockResolvedValue(browser);
+        const result = login._performLoginAsync(
+          "https://login.example.com",
+          false,
+          false,
+          false,
+          false,
+          "",
+          undefined,
+          false,
+          false,
+          false,
+          false,
+        );
+        await page.waitForRequestInterception();
+        const listeners =
+          event === "close" ? page.on.mock.calls : browser.once.mock.calls;
+        const onClose = listeners.find(
+          ([name]) => name === event,
+        )?.[1] as () => void;
+        onClose();
+        await expect(result).rejects.toThrow(
+          "Browser closed before sign-in completed.",
+        );
+        expect(browser.close).toHaveBeenCalledOnce();
+        expect(mockFsRm).toHaveBeenCalledExactlyOnceWith(
+          "/tmp/mock-az2aws-chromium",
+          expect.objectContaining({ recursive: true, force: true }),
+        );
+      },
+    );
 
     it("should throw error when SAMLResponse is not found in postData", async () => {
       const mockPage = createMockPage();
@@ -4698,6 +4843,7 @@ describe("login", () => {
     const createMockBrowser = (
       mockPage: ReturnType<typeof createMockPage>,
     ) => ({
+      once: vi.fn(),
       pages: vi.fn().mockResolvedValue([mockPage]),
       close: vi.fn().mockResolvedValue(undefined),
     });
@@ -5066,6 +5212,7 @@ describe("login", () => {
     const createMockBrowser = (
       mockPage: ReturnType<typeof createMockPage>,
     ) => ({
+      once: vi.fn(),
       pages: vi.fn().mockResolvedValue([mockPage]),
       close: vi.fn().mockResolvedValue(undefined),
     });

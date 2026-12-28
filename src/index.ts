@@ -1,17 +1,24 @@
 #!/usr/bin/env node
 
-process.on("SIGINT", () => process.exit(1));
-process.on("SIGTERM", () => process.exit(1));
-
 import { Command, Option } from "commander";
 import { configureProfileAsync } from "./configureProfileAsync";
-import { login } from "./login";
+import { login, removeTemporaryBrowserProfilesSync } from "./login";
 import {
   formatCliErrorMessage,
   formatUnexpectedErrorMessage,
 } from "./sensitiveOutput";
 import { checkForUpdate } from "./updateNotifier";
 import { validateCliOptions } from "./validateCliOptions";
+
+function exitOnInterrupt(): never {
+  // Register after Puppeteer's process exit hook, which stops Chrome even
+  // while launch() is pending. Async finally blocks cannot run on exit.
+  process.once("exit", removeTemporaryBrowserProfilesSync);
+  process.exit(1);
+}
+
+process.on("SIGINT", exitOnInterrupt);
+process.on("SIGTERM", exitOnInterrupt);
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { version } = require("../package.json") as { version: string };
