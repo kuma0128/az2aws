@@ -16,7 +16,8 @@ also apply.
 
 Leave **Stay logged in** enabled to reuse the browser session. For multiple
 roles, enter a full default role ARN or disable automatic refresh to pick
-the role at each login. See [how to find the ARN](credentials.md#multiple-roles).
+the role at each login. [List the roles for the profile](credentials.md#multiple-roles)
+if you need the ARN.
 
 ## Tenant ID and App ID URI
 

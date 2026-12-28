@@ -15,6 +15,7 @@ export type StateHandler = (
   rememberMe: boolean,
   allowSensitiveOutput: boolean,
   strictNonInteractive?: boolean,
+  prompt?: typeof inquirer.prompt,
 ) => Promise<void>;
 
 export interface State {
@@ -88,6 +89,7 @@ export const states: State[] = [
       _rememberMe: boolean,
       allowSensitiveOutput: boolean,
       strictNonInteractive = false,
+      prompt = inquirer.prompt,
     ): Promise<void> {
       const error = await page.$(".alert-error");
       if (error) {
@@ -105,7 +107,7 @@ export const states: State[] = [
       } else {
         requireInteractiveLogin(strictNonInteractive);
         debug("Prompting user for username");
-        ({ username } = await inquirer.prompt<{ username: string }>([
+        ({ username } = await prompt<{ username: string }>([
           {
             type: "input" as const,
             name: "username",
@@ -173,6 +175,8 @@ export const states: State[] = [
       _defaultPassword: string | undefined,
       _rememberMe: boolean,
       allowSensitiveOutput: boolean,
+      _strictNonInteractive?: boolean,
+      prompt = inquirer.prompt,
     ): Promise<void> {
       debug("Multiple accounts associated with username.");
       const aadTile = await page.$("#aadTileTitle");
@@ -202,7 +206,7 @@ export const states: State[] = [
           "It looks like this Username is used with more than one account from Microsoft. Which one do you want to use?",
           allowSensitiveOutput,
         );
-        const { account: selectedAccount } = await inquirer.prompt<{
+        const { account: selectedAccount } = await prompt<{
           account: string;
         }>([
           {
@@ -278,6 +282,7 @@ export const states: State[] = [
       _rememberMe: boolean,
       allowSensitiveOutput: boolean,
       strictNonInteractive = false,
+      prompt = inquirer.prompt,
     ): Promise<void> {
       const error = await page.$(".alert-error");
       if (error) {
@@ -295,7 +300,7 @@ export const states: State[] = [
       } else {
         requireInteractiveLogin(strictNonInteractive);
         debug("Prompting user for password");
-        ({ password } = await inquirer.prompt<{ password: string }>([
+        ({ password } = await prompt<{ password: string }>([
           {
             name: "password",
             message: "Password:",
@@ -404,6 +409,7 @@ export const states: State[] = [
       _rememberMe: boolean,
       allowSensitiveOutput: boolean,
       strictNonInteractive = false,
+      prompt = inquirer.prompt,
     ): Promise<void> {
       requireInteractiveLogin(strictNonInteractive);
       const error = await page.$(".alert-error");
@@ -417,7 +423,7 @@ export const states: State[] = [
         printPageMessage(descriptionMessage, allowSensitiveOutput);
       }
 
-      const { verificationCode } = await inquirer.prompt<{
+      const { verificationCode } = await prompt<{
         verificationCode: string;
       }>([
         {

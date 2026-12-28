@@ -33,6 +33,10 @@ program
   )
   .option("-a, --all-profiles", "Run for all configured profiles")
   .option(
+    "--list-roles",
+    "List available AWS role ARNs for one profile without requesting credentials",
+  )
+  .option(
     "-f, --force-refresh",
     "Force a credential refresh, even if cached credentials are still valid",
   )
@@ -90,12 +94,15 @@ const forceRefresh = !!options.forceRefresh;
 const noDisableExtensions = !options.disableExtensions;
 const disableGpu = !!options.disableGpu;
 const credentialProcess = !!options.credentialProcess;
+const listRoles = !!options.listRoles;
 const incognito = !!options.incognito;
 
 // Start the update lookup immediately, but only print after the main flow ends.
-const updateCheckPromise = checkForUpdate(version, {
-  useColor: process.stderr.isTTY && !process.env.NO_COLOR,
-});
+const updateCheckPromise = listRoles
+  ? undefined
+  : checkForUpdate(version, {
+      useColor: process.stderr.isTTY && !process.env.NO_COLOR,
+    });
 
 async function runAsync(): Promise<void> {
   let exitCode = 0;
@@ -105,9 +112,22 @@ async function runAsync(): Promise<void> {
       allProfiles: !!options.allProfiles,
       configure: !!options.configure,
       credentialProcess,
+      listRoles,
+      forceRefresh,
     });
 
-    if (options.allProfiles) {
+    if (listRoles) {
+      const roles = await login.listRolesAsync(profileName, mode, {
+        disableSandbox,
+        noPrompt,
+        enableChromeSeamlessSso,
+        noDisableExtensions,
+        disableGpu,
+        incognito,
+        screenshotOnError: options.screenshotOnError as string | undefined,
+      });
+      console.log(roles.join("\n"));
+    } else if (options.allProfiles) {
       await login.loginAll(
         mode,
         disableSandbox,
