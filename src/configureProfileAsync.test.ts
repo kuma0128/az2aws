@@ -452,42 +452,41 @@ describe("configureProfileAsync", () => {
       expect(rememberMeQuestion.default).toBe("false");
     });
 
-    it("should use existing defaultDurationHours value as default when profile exists", async () => {
-      vi.mocked(awsConfig.getProfileConfigAsync).mockResolvedValue({
-        azure_tenant_id: "existing-tenant",
-        azure_app_id_uri: "https://existing-app.example.com",
-        azure_default_username: "existing@example.com",
-        azure_default_role_arn: "",
-        azure_default_duration_hours: "8",
-        azure_default_remember_me: false,
-        region: "",
-      });
-      vi.mocked(awsConfig.setProfileConfigValuesAsync).mockResolvedValue(
-        undefined,
-      );
-
-      let capturedQuestions: unknown[] = [];
-      vi.mocked(inquirer.prompt).mockImplementation((questions) => {
-        capturedQuestions = questions as unknown[];
-        return Promise.resolve({
-          tenantId: "tenant",
-          appIdUri: "https://app.example.com",
-          username: "",
-          rememberMe: "false",
-          defaultRoleArn: "",
-          defaultDurationHours: "8",
-          region: "",
+    it.each([
+      { canonical: "8", alias: undefined, expected: 8 },
+      { canonical: "8", alias: "12", expected: 8 },
+      { canonical: undefined, alias: "12", expected: 12 },
+      { canonical: "", alias: "12", expected: 12 },
+      { canonical: "  ", alias: "`6`", expected: 6 },
+      { canonical: "", alias: "13", expected: 1 },
+      { canonical: "invalid", alias: "12", expected: 1 },
+    ])(
+      "offers $expected hours for duration '$canonical' and azaws alias '$alias'",
+      async ({ canonical, alias, expected }) => {
+        vi.mocked(awsConfig.getProfileConfigAsync, {
+          partial: true,
+        }).mockResolvedValue({
+          ...(canonical === undefined
+            ? {}
+            : { azure_default_duration_hours: canonical }),
+          azure_duration_hours: alias,
         });
-      });
+        vi.mocked(inquirer.prompt).mockResolvedValue({
+          defaultDurationHours: String(expected),
+        });
 
-      await configureProfileAsync("test");
+        await configureProfileAsync("dev");
 
-      const durationHoursQuestion = capturedQuestions.find(
-        (q: unknown) => (q as { name: string }).name === "defaultDurationHours",
-      ) as { default: string | number };
-
-      expect(durationHoursQuestion.default).toBe(8);
-    });
+        expect(inquirer.prompt).toHaveBeenCalledWith(
+          expect.arrayContaining([
+            expect.objectContaining({
+              name: "defaultDurationHours",
+              default: expected,
+            }),
+          ]),
+        );
+      },
+    );
 
     it("should default defaultDurationHours to 1 when no profile exists", async () => {
       vi.mocked(awsConfig.getProfileConfigAsync).mockResolvedValue(undefined);
