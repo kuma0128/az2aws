@@ -1,27 +1,68 @@
-[![view on npm](http://img.shields.io/npm/v/az2aws.svg)](https://www.npmjs.org/package/az2aws)
-[![npm module downloads per month](http://img.shields.io/npm/dm/az2aws.svg?cacheSeconds=86400)](https://www.npmjs.org/package/az2aws)
+[![view on npm](https://img.shields.io/npm/v/az2aws.svg)](https://www.npmjs.com/package/az2aws)
+[![npm module downloads per month](https://img.shields.io/npm/dm/az2aws.svg?cacheSeconds=86400)](https://www.npmjs.com/package/az2aws)
 [![CI](https://github.com/kuma0128/az2aws/actions/workflows/main.yml/badge.svg)](https://github.com/kuma0128/az2aws/actions/workflows/main.yml)
 [![codecov](https://codecov.io/gh/kuma0128/az2aws/graph/badge.svg)](https://codecov.io/gh/kuma0128/az2aws)
 
 # az2aws
 
-Log in to AWS CLI using [Microsoft Entra ID](https://learn.microsoft.com/en-us/entra/identity/) SSO. Supports MFA and places temporary credentials in the proper location for AWS CLI and SDKs.
+Sign in to the AWS CLI and SDKs with Microsoft Entra ID (Azure AD), SAML and MFA.
+az2aws exchanges your SAML assertion for temporary AWS role credentials.
+
+## Quick start
+
+Already using [aws-azure-login](#migrating-from-aws-azure-login) or
+[azaws](#azaws-compatibility)? Start with your existing profile.
+
+For this walkthrough, you need the AWS CLI, a [supported browser](#browser-requirements),
+your AWS region and your [tenant ID and App ID URI](#getting-your-tenant-id-and-app-id-uri).
+If your organization uses IAM Identity Center, follow the
+[AWS CLI SSO guide](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sso.html).
+
+With [mise](#mise-recommended) on a macOS or Linux desktop, install the
+standalone binary. For Windows, use [npm](#npm) or the
+[standalone binary](#standalone-binary).
+
+```sh
+mise use -g github:kuma0128/az2aws
+```
+
+Choose an unused profile name in place of `dev`. Accept the defaults for
+**Stay logged in** and [automatic refresh](#aws-cli-credential_process).
+If you have multiple roles, enter the full **Default Role ARN**.
+To pick a role at each login, answer `false` to the `credential_process` question.
+
+```sh
+az2aws --configure --profile dev
+```
+
+Then sign in on your desktop.
+
+```sh
+az2aws --profile dev --mode gui
+```
+
+Complete sign-in in the browser. After az2aws exits successfully, check the
+account and role in the ARN returned by the AWS CLI.
+
+```sh
+aws sts get-caller-identity --profile dev --query Arn --output text
+```
 
 ## Migrating from aws-azure-login
 
 Keep your existing SAML profile in `~/.aws/config`. If it has `azure_tenant_id`
-and `azure_app_id_uri`, you can skip `--configure`. [Install az2aws](#installation)
-and replace `dev` with your profile name.
+and `azure_app_id_uri`, you can skip `--configure`. Set `region` on the profile,
+[install az2aws](#installation) and replace `dev` with your profile name.
 
 ```sh
 az2aws --profile dev --mode gui
 aws sts get-caller-identity --profile dev --query Arn --output text
 ```
 
-Complete MFA in the browser and confirm the role and session duration in the
-terminal if prompted. A successful login updates that profile in
-`~/.aws/credentials`. Check the account and role in the returned ARN before
-switching your scripts.
+Complete MFA and confirm the role and session duration if prompted.
+A manual profile writes temporary credentials to `~/.aws/credentials`.
+A profile using [az2aws automatic refresh](#aws-cli-credential_process) uses
+the az2aws cache. Verify the returned ARN before switching your scripts.
 
 az2aws uses your installed browser, keeps SAML assertions out of its debug
 messages and saves login screenshots only on request.
@@ -29,28 +70,19 @@ messages and saves login screenshots only on request.
 
 ## Browser requirements
 
-az2aws drives a browser that is already installed on your machine (Google
-Chrome, Microsoft Edge, or Chromium) and does **not** download or bundle one:
+The npm and standalone builds use a browser installed on your machine.
+The [Docker image](#docker) includes Chromium.
 
-- **Windows**: works out of the box (Edge ships with Windows).
-- **macOS**: install Google Chrome or Microsoft Edge.
-- **Linux**: install `google-chrome`, `chromium`, or `microsoft-edge`.
+- **Windows** — Microsoft Edge or Google Chrome.
+- **macOS** — Google Chrome, Microsoft Edge or Chromium.
+- **Linux** — Google Chrome, Chromium or Microsoft Edge.
 
-Firefox and Safari are not supported.
-
-> **💡 Tip:** Let's be honest — typing `az2aws` correctly on the first try is harder than the AWS certification exam. Save your sanity:
->
-> ```sh
-> # Add to your ~/.zshrc or ~/.bashrc
-> alias a2='az2aws'
-> # or
-> alias aa='az2aws'
-> ```
->
-> Your fingers will thank you. Your keyboard will thank you.
+See [Browser Selection](#browser-selection) for custom paths. Firefox and
+Safari are unsupported.
 
 ## Contents
 
+- [Quick start](#quick-start)
 - [Migrating from aws-azure-login](#migrating-from-aws-azure-login)
 - [Browser requirements](#browser-requirements)
 - [Installation](#installation)
@@ -62,12 +94,19 @@ Firefox and Safari are not supported.
 - [Command Options](#command-options)
 - [Usage](#usage)
   - [Configuration](#configuration)
+  - [GovCloud and China](#govcloud--china-region-support)
+  - [Stay logged in](#stay-logged-in)
+  - [AWS CLI credential_process](#aws-cli-credential_process)
+  - [azaws compatibility](#azaws-compatibility)
+  - [Environment Variables](#environment-variables)
+  - [Browser Selection](#browser-selection)
   - [Logging In](#logging-in)
+  - [Corporate proxies](#corporate-proxies)
+- [Troubleshooting](#troubleshooting)
 - [Automation](#automation)
   - [Which profiles `--all-profiles` refreshes](#which-profiles---all-profiles-refreshes)
 - [Getting Your Tenant ID and App ID URI](#getting-your-tenant-id-and-app-id-uri)
 - [How It Works](#how-it-works)
-- [Troubleshooting](#troubleshooting)
 - [Support for Other Authentication Providers](#support-for-other-authentication-providers)
 - [Acknowledgements](#acknowledgements)
 
@@ -75,29 +114,17 @@ Firefox and Safari are not supported.
 
 ### mise (Recommended)
 
-[mise](https://mise.jdx.dev/) is a version manager that can install az2aws directly.
+[Install and activate mise](https://mise.jdx.dev/getting-started.html) for your shell.
+On macOS or Linux, use the GitHub backend to install az2aws without Node.js.
 
-Install mise:
+```sh
+mise use -g github:kuma0128/az2aws
+az2aws --version
+```
 
-    curl https://mise.run | sh
-
-Activate mise in your shell:
-
-    # For zsh (macOS default)
-    echo 'eval "$(~/.local/bin/mise activate zsh)"' >> ~/.zshrc
-    source ~/.zshrc
-
-    # For bash (Linux default)
-    echo 'eval "$(~/.local/bin/mise activate bash)"' >> ~/.bashrc
-    source ~/.bashrc
-
-Install az2aws:
-
-    # Standalone binary from GitHub Releases (no Node.js required)
-    mise use -g github:kuma0128/az2aws
-
-    # Or the npm package (requires Node.js)
-    mise use -g npm:az2aws
+If `mise use -g npm:az2aws` stops at the
+[weekly download check](https://mise.jdx.dev/dev-tools/backends/npm),
+use the GitHub command above or [install with npm directly](#npm).
 
 ### Standalone binary
 
@@ -111,9 +138,18 @@ Linux, macOS, and Windows:
 
 Assets follow the pattern `az2aws-{linux,darwin}-{x64,arm64}.tar.gz` and
 `az2aws-windows-x64.zip`, each with a matching `.sha256` checksum file. A
-Chromium-based browser must still be installed (see the note at the top).
+[supported browser](#browser-requirements) is still required.
 Archives also include `LICENSE` and `THIRD_PARTY_NOTICES.txt` for az2aws, its
-bundled dependencies, and Node.js.
+bundled dependencies and Node.js.
+
+**Windows v2.0.0 through v2.2.4** — These downloads contain tar archives
+despite the `.zip` extension. From the download directory, extract with
+`tar` or use [npm](#npm).
+
+```powershell
+tar -xf .\az2aws-windows-x64.zip
+.\az2aws.exe --version
+```
 
 ### npm
 
@@ -125,58 +161,53 @@ Install [Node.js](https://nodejs.org/) 24.22.1 or later within 24.x, or
 These minimum versions include the fix for the
 [eMudhra intermediate CA compromise](https://github.com/nodejs/node/pull/66871).
 Other Node.js major versions are not supported. npm may only warn about an
-unsupported Node.js version; update the runtime before using az2aws.
+unsupported Node.js version. Update the runtime before using az2aws.
 Standalone executables bundle Node.js, so updating your system's Node.js does
 not update an existing executable. Install a release rebuilt with a patched
 runtime. Keep your Chromium-based browser up to date as well.
 
 The npm package includes Puppeteer and its dependencies as a prebuilt JavaScript
 bundle. Other runtime dependencies are installed normally. No browser is
-downloaded; Node.js and an installed Chromium-based browser are still required.
+downloaded. Node.js and an installed Chromium-based browser are required.
 Bundled dependency updates arrive with new az2aws releases. Their license texts
 are included in `lib/THIRD_PARTY_NOTICES.txt`.
 
 #### Linux Notes
 
-Install a Chromium-based browser first (for example `sudo apt install
-chromium` or Google Chrome), then install az2aws:
-
-**Install for all users:**
-
-    sudo npm install -g az2aws
-
-**Install for current user only:**
-
-    mkdir ~/.npm-global
-    npm config set prefix '~/.npm-global'
-    echo 'export PATH=~/.npm-global/bin:$PATH' >> ~/.profile
-    source ~/.profile
-    npm install -g az2aws
+Install a [supported browser](#browser-requirements) using your distribution's
+package manager. For example, on Debian run `sudo apt install chromium`.
+If npm reports a permissions error, see
+[npm's guide to global installs](https://docs.npmjs.com/resolving-eacces-permissions-errors-when-installing-packages-globally/).
 
 #### Windows Notes
 
-No extra steps: az2aws uses your installed Chrome or the Microsoft Edge that
-ships with Windows.
+npm installs an `az2aws.cmd` launcher. Edge is usually already installed.
+Run `az2aws --version` to check that the launcher is on `PATH`.
 
 ### Docker
 
-Run az2aws with a volume mounted to your AWS configuration directory:
+The v2.2.4 image runs Chromium headlessly on Linux/amd64. On a POSIX host,
+mount the same AWS directory for configuration and login. Use a new profile
+and answer `false` to the `credential_process` question so the host CLI can
+read the temporary credentials directly.
 
-    docker run --rm -it -v ~/.aws:/root/.aws taiseiito1000/az2aws
+```sh
+mkdir -p "$HOME/.aws"
+docker run --rm -it --platform linux/amd64 -v "$HOME/.aws:/root/.aws" \
+  taiseiito1000/az2aws:2.2.4 --configure --profile dev
+```
 
-You can also install the docker-launch.sh script to your PATH:
+To sign in, run the same image with the configured profile.
 
-    # Download the script (replace VERSION with a specific release tag, e.g., v1.0.0)
-    curl -o /tmp/az2aws https://raw.githubusercontent.com/kuma0128/az2aws/VERSION/docker-launch.sh -L
+```sh
+docker run --rm -it --platform linux/amd64 -v "$HOME/.aws:/root/.aws" \
+  taiseiito1000/az2aws:2.2.4 --profile dev
+```
 
-    # IMPORTANT: Review the script before installing
-    cat /tmp/az2aws
-
-    # Install after verification
-    sudo mv /tmp/az2aws /usr/local/bin/az2aws
-    sudo chmod +x /usr/local/bin/az2aws
-
-> **Security Note:** Always download from a specific release tag (not `main`) and review the script before installing.
+The [v2.2.4 launcher](https://github.com/kuma0128/az2aws/blob/v2.2.4/docker-launch.sh)
+uses the unpinned image and always requests a terminal (`-it`). Use it only for
+interactive sessions. For [automatic refresh](#aws-cli-credential_process),
+install az2aws on the host. For a visible browser, use a desktop installation.
 
 ### Migrating from Snap
 
@@ -185,171 +216,176 @@ includes a Snap build configuration. v2 drives an installed Chromium-based
 browser, which is not accessible from the old strictly confined Snap.
 Use npm, Docker, or a standalone binary for current releases.
 
-The v1 update notifier may report a newer npm release; `snap refresh` cannot
+The v1 update notifier may report a newer npm release. `snap refresh` cannot
 install v2. Migrate with `npm install -g az2aws`, verify the npm installation,
 then remove the old package with `sudo snap remove az2aws`.
 
 ## Command Options
 
-| Option                            | Description                                              |
-| --------------------------------- | -------------------------------------------------------- |
-| `--profile (-p)`                  | Profile name to use. Default: `default` or `AWS_PROFILE` |
-| `--all-profiles (-a)`             | Run for all configured profiles                          |
-| `--force-refresh (-f)`            | Force refresh even if credentials are valid              |
-| `--configure (-c)`                | Configure the profile                                    |
-| `--mode (-m) <mode>`              | `cli` (default), `gui`, or `debug`                       |
-| `--no-sandbox`                    | Disable Puppeteer sandbox (needed on Linux)              |
-| `--no-prompt`                     | Skip prompts, use defaults                               |
-| `--no-verify-ssl`                 | Disable AWS SSL verification                             |
-| `--enable-chrome-seamless-sso`    | Enable Microsoft Entra Seamless SSO                      |
-| `--no-disable-extensions`         | Keep browser extensions enabled                          |
-| `--disable-gpu`                   | Disable GPU acceleration                                 |
-| `--incognito`                     | Open the login flow in an incognito browser context      |
-| `--screenshot-on-error <path>`    | Opt in to saving an unrecognized login page as a new PNG (disabled in CI) |
-| `--credential-process`            | Output credentials for AWS CLI credential_process        |
-| `--version (-v)`                  | Show version number                                      |
+| Option | Description |
+| --- | --- |
+| `--profile (-p) <name>` | Profile to use. Precedence is `--profile`, `AWS_PROFILE`, then `default` |
+| `--all-profiles (-a)` | Refresh [eligible profiles](#which-profiles---all-profiles-refreshes) that are due |
+| `--force-refresh (-f)` | Bypass freshness checks for `--all-profiles` or `--credential-process` |
+| `--configure (-c)` | Configure the profile |
+| `--mode (-m) <mode>` | `cli` (default), `gui`, or `debug` |
+| `--no-sandbox` | Disable the browser sandbox. The Docker image already sets this flag |
+| `--no-prompt` | Use defaults for role and duration. Sign-in may still require input |
+| `--no-verify-ssl` | Disable AWS SSL verification |
+| `--enable-chrome-seamless-sso` | Enable Microsoft Entra Seamless SSO |
+| `--no-disable-extensions` | Keep browser extensions enabled |
+| `--disable-gpu` | Disable GPU acceleration |
+| `--incognito` | Open the login flow in an incognito browser context |
+| `--screenshot-on-error <path>` | Opt in to saving an unrecognized login page as a new PNG (disabled in CI) |
+| `--credential-process` | Return AWS credential JSON without terminal prompts |
+| `--version (-v)` | Show version number |
+| `--help (-h)` | Show command help |
 
 ## Usage
 
 ### Configuration
 
-To configure the az2aws client run:
+Run `az2aws --configure` for the current profile, or name one explicitly.
 
-    az2aws --configure
+```sh
+az2aws --configure --profile dev
+```
 
-You'll need your [Azure Tenant ID and the App ID URI](#getting-your-tenant-id-and-app-id-uri). To configure a named profile, use the --profile flag.
-
-    az2aws --configure --profile foo
+Enter your [tenant ID and App ID URI](#getting-your-tenant-id-and-app-id-uri)
+as shown in Entra, without INI escapes. Enter your AWS region. Session duration
+accepts whole hours from 1 to 12 and defaults to 1. The role's maximum session
+duration and [SAML session limits](https://docs.aws.amazon.com/STS/latest/APIReference/API_AssumeRoleWithSAML.html)
+also apply.
 
 #### GovCloud / China Region Support
 
-Set the `region` in your ~/.aws/config to use non-standard AWS partitions:
+Set `region` on the profile itself in `~/.aws/config`. az2aws uses this field
+to choose the AWS SAML endpoint. A CLI default or environment variable alone
+does not switch the SAML endpoint.
 
-- **GovCloud**: us-gov-west-1, us-gov-east-1
-- **China**: cn-north-1, cn-northwest-1
-
-For GovCloud, make sure your AWS CLI default region is set to a GovCloud
-region if you do not set a profile region; otherwise STS calls may target the
-standard partition.
+- **GovCloud** — `us-gov-west-1` or `us-gov-east-1`
+- **China** — `cn-north-1` or `cn-northwest-1`
 
 #### Stay Logged In
 
-New profiles enable "Stay logged in" by default during configuration. This lets
-`az2aws` refresh AWS credentials with `--no-prompt` without storing passwords:
+New profiles enable **Stay logged in** (`azure_default_remember_me`) by
+default. This lets az2aws reuse the browser session until Entra requires
+another sign-in. To refresh a profile using its saved defaults, run
+`az2aws --profile dev --no-prompt`. [Authentication can still require input](#automation).
 
-    az2aws --no-prompt
-    az2aws --profile foo --no-prompt
-
-After a successful SSO login, az2aws prints the assumed role ARN whenever role
-selection is skipped: with `--no-prompt`, when only one role is available, or
-when the profile is wired to az2aws through `credential_process`. Choosing a role
-interactively does not print an additional role message.
-For example, the command above adds this line when profile
-`foo` assumes the `ReadOnly` role in account `123456789012`:
+When az2aws selects a role automatically, it reports the role after a successful
+STS exchange. This happens for a single role, with `--no-prompt`, or with an
+az2aws `credential_process` profile.
 
 ```text
 Signed in to AWS role arn:aws:iam::123456789012:role/ReadOnly.
 ```
 
-In `--credential-process` mode, this message goes to stderr so stdout remains
-valid credentials JSON. Serving cached credentials does not perform SSO or
-print a new login message. Failed logins do not print the success message.
+Interactive role selection and cache hits skip this message.
+In `--credential-process` mode, status goes to stderr so stdout contains
+only the AWS credential JSON.
 
-`--incognito` starts the login flow in a fresh incognito browser context. This
-helps avoid reusing an existing browser session, and it overrides any saved
-"Stay logged in" browser state for that run.
+Use `--incognito` for a fresh browser context. AWS credential caching still applies.
 
 #### AWS CLI credential_process
 
-`az2aws --configure` offers to wire the profile to AWS CLI
+During `--configure`, automatic refresh defaults to `true` unless another
+tool manages `credential_process`. az2aws leaves another tool's command in place.
+
+If you have multiple roles, automatic refresh requires `azure_default_role_arn`
+even on the first interactive login. To look up the ARN, configure a new
+profile with automatic refresh set to `false`. Run `az2aws --profile dev --mode gui`
+and note the ARN in the role picker. Then run `az2aws --configure --profile dev`
+again to enable refresh and enter that ARN.
+
+Sign in once with `az2aws --profile dev`. The AWS CLI can then invoke
 [credential_process](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sourcing-external.html)
-automatically (default: yes). It writes this line for you:
+when it needs credentials. If Entra requires interaction, sign in manually
+again and retry the AWS command.
 
-    [profile myprofile]
-    credential_process = az2aws --profile=myprofile --credential-process
+For an npm installation on macOS or Linux, the generated entry looks like this.
 
-After wiring, run `az2aws --profile=myprofile` once to sign in. From then on,
-every `aws` command refreshes credentials on its own — no more manual `az2aws`
-runs (az2aws must be on `PATH` for the AWS CLI to invoke it).
+```ini
+[profile dev]
+credential_process = az2aws --profile=dev --credential-process
+```
 
-**Credential caching.** The AWS CLI re-runs credential_process on every
-invocation, so az2aws caches issued credentials in
-`~/.aws/az2aws/cache/` (cache files use `0600` permissions on POSIX systems).
+npm launchers must be on `PATH` (`az2aws.cmd` on Windows). Standalone
+installations save the executable's absolute path on all platforms. Check
+that path after moving or upgrading a binary. Reconfiguring the same profile
+can preserve an existing command.
+
+**Credential caching.** az2aws caches issued credentials in
+`~/.aws/az2aws/cache/` (mode `0600` on POSIX systems).
+
 Filenames combine the profile name and active AWS config path into a
 fixed-length hash, and each entry is also bound to the effective profile
-settings. az2aws serves a matching entry without launching a browser while it
-is valid for more than 11 more minutes.
-Use `--force-refresh` to bypass the cache. Concurrent refreshes sharing a saved
-browser profile wait for one another and recheck the cache after acquiring the
-lock. Config and credentials updates also use process locks, preserve unrelated
-settings and comments, and create temporary credential files with `0600`
-permissions. If az2aws detects an external edit before replacing a file, it
-reapplies the profile change to the latest contents. After three conflicting
-attempts, it stops and asks you to retry. Locks are kept beside the protected
-resource and are recovered after a crashed process stops refreshing them.
-Profiles wired to credential_process intentionally do **not** get static keys
-written to `~/.aws/credentials`: static keys there would take precedence over
-credential_process and keep serving stale credentials after expiry. When
-wiring an existing profile, az2aws removes its old static credentials only
-after the initial login saves a cache entry. If writing the entry or syncing
-it to disk reports an I/O error, az2aws keeps the old credentials.
+settings. A matching entry with at least 11 minutes left is served without
+launching a browser. `--force-refresh` bypasses this check. Concurrent
+refreshes sharing a saved browser profile wait for one another and recheck
+the cache after acquiring the lock.
+
+**Existing credentials.** Static keys in `~/.aws/credentials` can take
+precedence over `credential_process`. The first direct login after
+enabling automatic refresh saves the cache and removes that profile's old
+credentials. Other profiles are preserved.
+
+**File updates.** az2aws locks config and credentials files, preserves
+unrelated settings and comments, and creates temporary credential files
+with `0600` permissions on POSIX. Locks are kept beside the protected
+resource and can be recovered after a crash.
+
+[Builds from `main` after v2.2.4](https://github.com/kuma0128/az2aws/pull/350)
+reapply a profile change if az2aws detects an external edit before replacing
+the file. After three conflicting attempts, az2aws stops and asks you to
+retry. A reported cache write or sync error leaves the old credentials in place.
 
 `--credential-process` never opens terminal prompts. If sign-in needs a
 username, password, or MFA interaction that cannot be completed automatically,
-it exits with an instruction to run `az2aws --profile=myprofile` interactively
-before retrying the AWS command. This also applies with `--mode gui` or
-`--mode debug`: the browser may be visible, but credential_process still drives
-the flow without prompting. Configure the role and other required defaults first.
+retry interactively with `az2aws --profile dev`. Even with `--mode gui` or
+`--mode debug`, `--credential-process` drives the visible browser automatically.
+It cannot be combined with `--configure` or `--all-profiles`.
 
-On Windows, npm installations use `az2aws.cmd`; standalone installations use
-the absolute path to the running executable. On POSIX systems, profile names
-containing `$` or backticks cannot be wired to credential_process because AWS
-CLI and shell-based SDK consumers interpret them differently. Existing manual
-profiles can still use those names.
-
-Standard output is reserved for the AWS CLI JSON payload, while human-readable
-status messages are written to stderr.
-
-Example stdout payload:
-
-    {
-      "Version": 1,
-      "AccessKeyId": "...",
-      "SecretAccessKey": "...",
-      "SessionToken": "...",
-      "Expiration": "2026-01-01T00:00:00.000Z"
-    }
+For automatic refresh, avoid `#` and `;` in profile names, plus `$` and
+backticks on POSIX or `"`, `%` and `!` on Windows. Manual profiles do not
+use the generated command.
 
 #### azaws compatibility
 
-az2aws can read AWS CLI profiles saved by
-[`knqyf263/azaws`](https://github.com/knqyf263/azaws).
-Keep the backticks that azaws writes around App ID URIs containing `#` or `;`.
+You can sign in with an existing [azaws](https://github.com/knqyf263/azaws)
+profile without running `--configure`. Login accepts `azure_app_id` and
+`azure_duration_hours` as aliases for `azure_app_id_uri` and
+`azure_default_duration_hours`. Nonempty canonical settings take precedence.
 
-    [profile azaws-prod]
-    azure_tenant_id = 00000000-0000-0000-0000-000000000000
-    azure_app_id = `https://signin.aws.amazon.com/saml#example-prod`
-    azure_duration_hours = 12
-    region = ap-northeast-1
+**v2.2.4** — If azaws wrapped the App ID URI in backticks, copy the profile
+under an unused name. In the copy, remove the backticks and escape `#` as
+`\#` and `;` as `\;`. Replace the example tenant, URI, duration and region
+with your own values.
 
-    az2aws --profile azaws-prod
+```ini
+[profile azaws-prod]
+azure_tenant_id = 00000000-0000-0000-0000-000000000000
+azure_app_id = https://signin.aws.amazon.com/saml\#example-prod
+azure_duration_hours = 12
+region = ap-northeast-1
+```
 
-For azaws compatibility, az2aws accepts `azure_app_id` as an alias for
-`azure_app_id_uri` and `azure_duration_hours` as an alias for
-`azure_default_duration_hours`.
+```sh
+az2aws --profile azaws-prod
+```
 
-If the profile can return multiple SAML roles, add `azure_default_role_arn` to
-make non-interactive runs deterministic:
+**Builds from `main` after v2.2.4** also accept the backticks written by
+azaws. See the [azaws migration guide](https://github.com/kuma0128/az2aws/discussions/349).
 
-    [profile azaws-prod]
-    azure_tenant_id = 00000000-0000-0000-0000-000000000000
-    azure_app_id = `https://signin.aws.amazon.com/saml#example-prod`
-    azure_default_role_arn = arn:aws:iam::123456789012:role/Az2awsSourceRole
-    azure_duration_hours = 12
+Check the session duration if you run `--configure`. On v2.2.4, enter it
+explicitly when only `azure_duration_hours` is set. For automatic refresh
+with multiple roles, also set `azure_default_role_arn` to the full IAM role ARN.
 
 #### Environment Variables
 
-You can set defaults via environment variables (use with `--no-prompt`):
+These values override an existing profile at login. The profile section must
+exist in the config file. With `--all-profiles` the same overrides apply to
+every selected profile.
 
 - `AZURE_TENANT_ID` / `AZURE_APP_ID_URI` (`AZURE_APP_ID` alias) - Microsoft Entra ID settings
 - `AZURE_DEFAULT_USERNAME` / `AZURE_DEFAULT_PASSWORD` - Credentials
@@ -362,72 +398,79 @@ When using `--no-prompt` with multiple available roles, you must set
 `AZURE_DEFAULT_ROLE_ARN` (or configure `azure_default_role_arn`) so the CLI can
 select a role without prompting. Whenever a default role ARN is set,
 non-interactive runs require it to match the SAML response even if only one role
-is returned; az2aws will not silently switch to a different account or role.
+is returned. az2aws stops if the role does not match.
 
-To avoid storing passwords in bash history, use a leading space:
+Use a secret manager to supply `AZURE_DEFAULT_PASSWORD` if needed. The CLI
+can use it with `--no-prompt` or `--credential-process`.
 
-    HISTCONTROL=ignoreboth
-     export AZURE_DEFAULT_PASSWORD=mypassword
+| Path override | Default |
+| --- | --- |
+| `AWS_CONFIG_FILE` | `~/.aws/config` |
+| `AWS_SHARED_CREDENTIALS_FILE` | `~/.aws/credentials` |
+| `AZ2AWS_CACHE_DIR` | `~/.aws/az2aws/cache/` |
+
+Use absolute paths for overrides. az2aws treats a literal `~/` in an
+environment variable as a relative path.
 
 #### Browser Selection
 
-az2aws automatically detects Google Chrome and Microsoft Edge on Windows, and
-Google Chrome, Microsoft Edge, or Chromium on macOS and Linux; it does not
-bundle a browser. On Windows or macOS, point `BROWSER_CHROME_BIN` at any other
-Chromium-based browser. Using a real browser also keeps Microsoft Entra ID
-happy — Entra may treat automation-only builds (such as Chrome for Testing) as
-untrusted, for example refusing to reuse "Stay logged in" sessions. Firefox is
-not supported. If no browser is found, az2aws exits with instructions instead
-of downloading one.
+az2aws looks for a [supported browser](#browser-requirements) in standard
+install locations. On any platform, `BROWSER_CHROME_BIN` overrides detection.
+Setting `BROWSER_USE_SYSTEM_CHROME=0` disables detection and requires an
+explicit executable path.
 
-- `BROWSER_CHROME_BIN` - Explicit path to a Chromium-based browser (overrides auto-detection)
-- `BROWSER_USE_SYSTEM_CHROME=0` - Disable auto-detection (requires `BROWSER_CHROME_BIN`)
-- `BROWSER_USER_DATA_DIR` - Chrome user data directory
-- `BROWSER_PROFILE_DIR` - Chrome profile name (e.g., "Default")
+With **Stay logged in** enabled, az2aws uses `~/.aws/chromium` by default.
+To choose a dedicated data directory, set `BROWSER_USER_DATA_DIR` and
+optionally `BROWSER_PROFILE_DIR` (the profile name inside it). These settings
+are ignored with `--incognito` or when **Stay logged in** is off.
 
-Example:
+[Chrome 136 and later](https://developer.chrome.com/blog/remote-debugging-port)
+require a non-default data directory for browser automation over a debugging
+pipe. Leave the managed directory in place or use a separate one.
 
-    # macOS
-    export BROWSER_CHROME_BIN="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-    export BROWSER_USER_DATA_DIR="$HOME/Library/Application Support/Google/Chrome"
-
-    # Linux
-    export BROWSER_CHROME_BIN="/usr/bin/google-chrome"
-    export BROWSER_USER_DATA_DIR="$HOME/.config/google-chrome"
-
-    # Common
-    export BROWSER_PROFILE_DIR="Default"
-    az2aws --mode gui --no-disable-extensions --no-sandbox
+```sh
+BROWSER_USER_DATA_DIR="$HOME/.aws/az2aws/browser-dev" az2aws --profile dev --mode gui
+```
 
 ### Logging In
 
-    az2aws                    # Default profile
-    az2aws --profile foo      # Named profile
-    az2aws --mode gui         # Use browser UI (more reliable)
-    az2aws --mode debug       # Show the browser while az2aws still drives the flow
-    az2aws --mode gui --incognito  # Open a fresh incognito login window
+Run `az2aws` for the current profile or `az2aws --profile dev` for a named
+profile. A direct login starts a sign-in even when AWS credentials are
+still valid. Use `AWS_PROFILE` to select the profile for both az2aws and the
+AWS CLI.
 
-You'll be prompted for username, password, and MFA if required. After login, use AWS CLI/SDKs as usual.
+| Mode | Browser | Who completes sign-in |
+| --- | --- | --- |
+| `cli` (default) | Hidden | az2aws, with terminal prompts as needed |
+| `gui` | Visible | You, in the browser |
+| `debug` | Visible | az2aws, with terminal prompts as needed |
 
-`--mode gui` is fully manual and waits for you to complete the browser flow
-yourself. If you want the browser to stay visible while az2aws still auto-fills
-the login steps, use `--mode debug`.
+The [credential process](#aws-cli-credential_process) always drives sign-in
+without terminal prompts. For rendering issues, try `--mode gui --disable-gpu`.
 
-**Tips:**
+For a shorter command, add `alias aa='az2aws'` or `alias a2='az2aws'` to
+`~/.zshrc` or `~/.bashrc`.
 
-- Set `AWS_PROFILE` env var instead of using `--profile`
-- Use `--mode gui --disable-gpu` on VMs or if rendering fails
-- Set `https_proxy` or `http_proxy` env var for corporate proxy
+#### Corporate proxies
 
-Proxy settings also accept uppercase `HTTPS_PROXY` and `HTTP_PROXY`.
-Use a single proxy URL, such as `http://proxy.example.com:8080`.
+Set `https_proxy` or `http_proxy` (uppercase also works) to a single proxy
+URL such as `http://proxy.example.com:8080`.
 For HTTP/HTTPS proxy authentication, use `http://username:password@host:port`
 (percent-encode special characters in the username and password). az2aws keeps
 these credentials out of Chrome's command-line arguments and supplies them only
-in response to authentication challenges from the configured proxy. SOCKS4 and
-SOCKS5 proxies are supported without credentials.
+in response to authentication challenges from the configured proxy.
 
-#### Troubleshooting
+The browser accepts unauthenticated SOCKS4 and SOCKS5 URLs, but the STS
+client uses HTTP CONNECT. Use an HTTP or HTTPS proxy for the full login.
+
+## Troubleshooting
+
+Start with `az2aws --profile dev --mode gui` to sign in manually or
+`az2aws --profile dev --mode debug` to watch the automated steps. For verbose
+logging, use `DEBUG=az2aws az2aws --profile dev` in a POSIX shell or set
+`$env:DEBUG = 'az2aws'` in PowerShell before running the command.
+
+### Browser profiles
 
 If you see `TargetCloseError: Protocol error (Target.setAutoAttach): Target closed`,
 the saved browser profile may be incompatible with your current browser
@@ -440,16 +483,16 @@ profile's `Preferences` file to configure automatic client-certificate
 selection. You will need to resolve browser-profile incompatibility manually
 (e.g., use a different `BROWSER_USER_DATA_DIR`).
 
-If you see device compliance errors (e.g., "Device UnSecured Or Non-Compliant"),
-Try:
-`--mode gui` and point `BROWSER_CHROME_BIN` at the browser your MDM manages.
+### Sign-in and MFA
+
+For device compliance errors, try `--mode gui` and point `BROWSER_CHROME_BIN`
+at the browser your organization manages.
 
 If you are prompted for your password on every login even though "Stay logged
 in" (`azure_default_remember_me`) is enabled, make sure az2aws is driving a
 real browser install (see "Browser Selection") — Microsoft Entra ID may
 refuse to reuse sign-in sessions created by automation-only browser builds.
-After switching browsers, the first login asks for your credentials once;
-subsequent logins reuse the Entra session until it expires.
+After switching browsers, sign in again to establish a new Entra session.
 
 If your Microsoft account requires a saved passkey prompt before the username
 or password page appears, that flow is unsupported in `az2aws --mode cli`.
@@ -458,16 +501,15 @@ so az2aws cannot dismiss it automatically. Use `--mode gui` and handle it
 manually, or use an account that can continue with the standard page-based
 username/password/MFA flow.
 
-If you see "Unable to recognize page state!", Azure's login pages may have
-changed. Try:
+### Unrecognized login page
 
-- `--mode gui` or `--mode debug`
-- For CLI/debug mode, explicitly capture the unrecognized page with
-  `az2aws --screenshot-on-error /private/directory/login-error.png`
+If az2aws reports `Unable to recognize page state!`, try `--mode gui` or
+`--mode debug`. For CLI or debug mode, you can explicitly capture the page
+with `az2aws --screenshot-on-error /private/directory/login-error.png`.
 
 Screenshots are never saved by default, including in debug mode. The option
-captures only an unrecognized page timeout; it does not capture every login
-failure. Choose a private, non-synced directory and a new filename. Existing
+captures only an unrecognized page timeout. Choose a private, non-synced
+directory and a new filename. Existing
 files and symbolic links are refused, and files are created with `0600`
 permissions on POSIX systems. On Windows, restrict access using the directory's
 ACL. Capture remains disabled when `CI` or `GITHUB_ACTIONS` is nonempty, even
@@ -476,12 +518,21 @@ information before attaching an image to an issue.
 
 ## Automation
 
-Renew all profiles at once:
+| Command | When it refreshes | Interaction |
+| --- | --- | --- |
+| `az2aws --profile dev --no-prompt` | Every run | Uses role and duration defaults. Sign-in may need input. |
+| `az2aws --all-profiles --no-prompt` | Each eligible profile due for refresh | A prompt can block the batch. The first error stops it. |
+| AWS CLI with [credential_process](#aws-cli-credential_process) | On a cache miss or near expiry | No terminal prompts. Sign in interactively if required. |
 
-    az2aws --all-profiles
-    az2aws --all-profiles --no-prompt    # With "Stay logged in" enabled
+`--no-prompt` can still ask for a missing username or password, a verification
+code or an MFA approval. A scheduled job can stall when the Entra session
+expires. For unattended AWS CLI calls, configure automatic refresh and handle
+a failed sign-in.
 
-Credentials are only refreshed if expiring within 11 minutes - safe to run as a cron job.
+`--all-profiles` normally skips credentials with at least 11 minutes left.
+Missing credentials, an invalid cache or old shared credentials on a profile
+using automatic refresh can also trigger login. Add `--force-refresh` to
+refresh all eligible profiles.
 
 ### Which profiles `--all-profiles` refreshes
 
@@ -494,10 +545,9 @@ without any `azure_*` key — plain AWS profiles, `[sso-session ...]`,
 Profiles that intentionally keep `azure_tenant_id` / `azure_app_id_uri` in
 environment variables (`AZURE_TENANT_ID`, `AZURE_APP_ID_URI`) instead of
 the config file are still refreshed, as long as they have some other
-`azure_*` key on disk. If required values are missing even after the
-env-var merge, az2aws fails loudly with
-`Profile '<name>' is not configured properly.` rather than skipping
-silently.
+`azure_*` key on disk. If values are still missing after
+applying environment overrides, the batch stops with
+`Profile '<name>' is not configured properly.`
 
 ## Getting Your Tenant ID and App ID URI
 
@@ -512,7 +562,7 @@ In an unquoted App ID URI in `~/.aws/config`, write `#` as `\#` and `;` as `\;`.
 
     azure_app_id_uri = https://signin.aws.amazon.com/saml\#example-app
 
-If you need to confirm the tenant ID from myapps.microsoft.com:
+To confirm the tenant ID from myapps.microsoft.com, follow these steps.
 
 1. Open https://myapps.microsoft.com.
 2. Click the AWS app tile.
@@ -523,22 +573,11 @@ If you need to confirm the tenant ID from myapps.microsoft.com:
 
 ## How It Works
 
-az2aws drives your installed Chromium-based browser over the [Chrome DevTools
-Protocol](https://chromedevtools.github.io/devtools-protocol/) (via
-[puppeteer-core](https://pptr.dev/guides/what-is-puppeteer), which does not
-download a browser) to complete the Microsoft Entra ID login. Browser control
-uses inherited pipes and does not open a localhost debugging port. The SAML
-response is intercepted at the network layer inside the browser, before it
-leaves your machine, and exchanged for temporary credentials with [AWS STS
-AssumeRoleWithSAML](https://docs.aws.amazon.com/STS/latest/APIReference/API_AssumeRoleWithSAML.html).
-
-## Troubleshooting
-
-If login fails, try these in order:
-
-1. **GUI mode**: `az2aws --mode gui` - most reliable
-2. **Debug mode**: `az2aws --mode debug` - see browser while CLI runs
-3. **Verbose logging**: `DEBUG=az2aws az2aws` (Windows: `set DEBUG=az2aws && az2aws`)
+az2aws uses [puppeteer-core](https://pptr.dev/guides/what-is-puppeteer) and
+the [Chrome DevTools Protocol](https://chromedevtools.github.io/devtools-protocol/)
+to drive Chromium over pipes without opening a localhost debugging port.
+It intercepts the SAML form in the browser and exchanges the assertion for
+temporary credentials with [AWS STS AssumeRoleWithSAML](https://docs.aws.amazon.com/STS/latest/APIReference/API_AssumeRoleWithSAML.html).
 
 ## Support for Other Authentication Providers
 
