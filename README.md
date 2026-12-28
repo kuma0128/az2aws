@@ -41,8 +41,9 @@ Then sign in on your desktop.
 az2aws --profile dev --mode gui
 ```
 
-Complete sign-in in the browser. After az2aws exits successfully, check the
-account and role in the ARN returned by the AWS CLI.
+Complete sign-in in the browser, then answer any role and duration prompts
+in the terminal. After az2aws exits successfully, check the account and role
+in the ARN returned by the AWS CLI.
 
 ```sh
 aws sts get-caller-identity --profile dev --query Arn --output text
@@ -125,6 +126,9 @@ az2aws --version
 If `mise use -g npm:az2aws` stops at the
 [weekly download check](https://mise.jdx.dev/dev-tools/backends/npm),
 use the GitHub command above or [install with npm directly](#npm).
+
+After a mise upgrade, check the executable path saved for
+[automatic refresh](#aws-cli-credential_process).
 
 ### Standalone binary
 
@@ -337,7 +341,8 @@ the cache after acquiring the lock.
 **Existing credentials.** Static keys in `~/.aws/credentials` can take
 precedence over `credential_process`. The first direct login after
 enabling automatic refresh saves the cache and removes that profile's old
-credentials. Other profiles are preserved.
+credentials. If the cache write fails, az2aws leaves the old credentials
+in place. Other profiles are preserved.
 
 **File updates.** az2aws locks config and credentials files, preserves
 unrelated settings and comments, and creates temporary credential files
@@ -347,7 +352,8 @@ resource and can be recovered after a crash.
 [Builds from `main` after v2.2.4](https://github.com/kuma0128/az2aws/pull/350)
 reapply a profile change if az2aws detects an external edit before replacing
 the file. After three conflicting attempts, az2aws stops and asks you to
-retry. A reported cache write or sync error leaves the old credentials in place.
+retry. These builds also keep the old shared credentials if syncing the
+cache to disk reports an error.
 
 `--credential-process` never opens terminal prompts. If sign-in needs a
 username, password, or MFA interaction that cannot be completed automatically,
@@ -420,7 +426,10 @@ can use it with `--no-prompt` or `--credential-process`.
 | `AZ2AWS_CACHE_DIR` | `~/.aws/az2aws/cache/` |
 
 Use absolute paths for overrides. az2aws treats a literal `~/` in an
-environment variable as a relative path.
+environment variable as a relative path. For `AZ2AWS_CACHE_DIR`, let az2aws
+create a dedicated directory. On macOS and Linux, it refuses to cache
+credentials in an existing custom directory that grants group or other
+access. Use mode `0700` for a private directory.
 
 #### Browser Selection
 
