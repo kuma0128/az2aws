@@ -1,16 +1,23 @@
 import _debug from "debug";
 import { paths } from "./paths";
-import { chmod, mkdir, rename, rm } from "node:fs/promises";
+import {
+  chmod,
+  mkdir,
+  open,
+  readFile,
+  rename,
+  rm,
+  type FileHandle,
+} from "node:fs/promises";
 import fs from "fs";
 import crypto from "node:crypto";
 import path from "path";
-import util from "util";
+import { CLIError } from "./CLIError";
 import { updateAwsIni, parseAwsIni } from "./awsIni";
 import { withFileLock } from "./fileLock";
 
 const debug = _debug("az2aws");
 
-const writeFile = util.promisify(fs.writeFile);
 const awsDirMode = 0o700;
 const awsFileMode = 0o600;
 const ignoredChmodErrorCodes = new Set([
@@ -82,38 +89,75 @@ async function hardenCreatedDirectories(
   }
 }
 
-async function atomicWriteTextFile(
+async function readSnapshot(targetPath: string): Promise<Buffer | undefined> {
+  try {
+    return await readFile(targetPath);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
+  }
+}
+
+async function syncFile(file: FileHandle): Promise<void> {
+  try {
+    await file.sync();
+  } catch (error) {
+    // Some filesystems do not implement fsync. Propagate actual I/O errors.
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code !== "EINVAL" && code !== "ENOTSUP" && code !== "ENOSYS")
+      throw error;
+  }
+}
+
+async function syncDirectory(directory: string): Promise<void> {
+  if (process.platform === "win32") return;
+  const handle = await open(directory, "r");
+  try {
+    await syncFile(handle);
+  } finally {
+    await handle.close();
+  }
+}
+
+/** Only a conflict is safe to retry. An unconfirmed rename is already visible. */
+export async function atomicWriteTextFile(
   targetPath: string,
   text: string,
-): Promise<void> {
+  canReplace?: () => Promise<boolean>,
+): Promise<"saved" | "conflict" | "unconfirmed"> {
   const targetDir = path.dirname(targetPath);
-  const tempPath =
-    targetDir === "."
-      ? `.${path.basename(targetPath)}.${crypto.randomUUID()}.tmp`
-      : path.join(
-          targetDir,
-          `.${path.basename(targetPath)}.${crypto.randomUUID()}.tmp`,
-        );
-
-  let shouldCleanupTempPath = false;
-
+  const tempPath = path.join(
+    targetDir,
+    `.${path.basename(targetPath)}.${crypto.randomUUID()}.tmp`,
+  );
+  // Only clean up a file we created. An exclusive open can fail with EEXIST.
+  const file = await open(tempPath, "wx", awsFileMode);
+  let replaced = false;
   try {
-    shouldCleanupTempPath = true;
-    await writeFile(tempPath, text, { mode: awsFileMode, flag: "wx" }).catch(
-      (error: NodeJS.ErrnoException) => {
-        // A collision is not our file to clean up; other write failures may
-        // leave a partially written file that still contains credentials.
-        if (error.code === "EEXIST") shouldCleanupTempPath = false;
-        throw error;
-      },
-    );
-    await hardenPathPermissions(tempPath, awsFileMode);
-    await rename(tempPath, targetPath);
-    shouldCleanupTempPath = false;
-  } finally {
-    if (shouldCleanupTempPath) {
-      await rm(tempPath, { force: true }).catch(() => undefined);
+    try {
+      await file.writeFile(text);
+      await hardenPathPermissions(tempPath, awsFileMode);
+      await syncFile(file);
+    } catch (error) {
+      await file.close().catch(() => undefined);
+      throw error;
     }
+    await file.close();
+    if (canReplace && !(await canReplace())) return "conflict";
+    await rename(tempPath, targetPath);
+    replaced = true;
+    try {
+      await syncDirectory(targetDir);
+      return "saved";
+    } catch (error) {
+      debug(
+        "Failed to sync the parent directory after rename: %s",
+        (error as NodeJS.ErrnoException).code,
+      );
+      return "unconfirmed";
+    }
+  } finally {
+    if (!replaced) await rm(tempPath, { force: true }).catch(() => undefined);
   }
 }
 
@@ -228,20 +272,33 @@ export const awsConfig = {
     const targetPath = paths[type];
     if (!targetPath) throw new Error(`Unknown config type: '${type}'`);
     await withFileLock(targetPath, async (resolvedPath) => {
-      let source: string;
-      try {
-        source = await util.promisify(fs.readFile)(resolvedPath, "utf8");
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-        source = "";
+      // Other AWS tools and editors don't take our lock. Reapply the profile
+      // edit if the file changed while we were preparing its replacement.
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const snapshot = await readSnapshot(resolvedPath);
+        const source = snapshot?.toString("utf8") ?? "";
+        const updated = updateAwsIni(
+          source,
+          sectionName,
+          values && { ...values },
+          type === "credentials" ? "credentials" : "config",
+        );
+        if (updated === source) return;
+        const saved = await this._saveTextAsync(
+          resolvedPath,
+          updated,
+          async () => {
+            const current = await readSnapshot(resolvedPath);
+            return snapshot === undefined
+              ? current === undefined
+              : current !== undefined && snapshot.equals(current);
+          },
+        );
+        if (saved) return;
       }
-      const updated = updateAwsIni(
-        source,
-        sectionName,
-        values && { ...values },
-        type === "credentials" ? "credentials" : "config",
+      throw new CLIError(
+        `AWS ${type} changed repeatedly during the update. Retry after other writes finish.`,
       );
-      if (updated !== source) await this._saveTextAsync(resolvedPath, updated);
     });
   },
 
@@ -350,7 +407,11 @@ export const awsConfig = {
     await this._saveTextAsync(targetPath, text);
   },
 
-  async _saveTextAsync(targetPath: string, text: string): Promise<void> {
+  async _saveTextAsync(
+    targetPath: string,
+    text: string,
+    canReplace?: () => Promise<boolean>,
+  ): Promise<boolean> {
     const targetDir = path.dirname(targetPath);
     const isDefaultAwsDir =
       path.resolve(targetDir) === path.resolve(paths.awsDir);
@@ -378,10 +439,12 @@ export const awsConfig = {
     }
 
     debug("Writing AWS INI to file atomically");
-    await atomicWriteTextFile(targetPath, text);
+    const result = await atomicWriteTextFile(targetPath, text, canReplace);
+    if (result === "conflict") return false;
     // Defensive: atomicWriteTextFile already sets permissions on the temp file
     // before rename, but we re-apply here in case rename semantics differ across
     // platforms or file-systems.
     await hardenPathPermissions(targetPath, awsFileMode);
+    return true;
   },
 };

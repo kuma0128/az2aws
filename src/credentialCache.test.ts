@@ -1,8 +1,9 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import {
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import fs, {
   chmod,
   mkdir,
   mkdtemp,
+  open,
   readdir,
   rm,
   stat,
@@ -14,6 +15,11 @@ import path from "node:path";
 import { credentialCache as credentialCacheImplementation } from "./credentialCache";
 import type { ProfileConfig, ProfileCredentials } from "./awsConfig";
 import { paths } from "./paths";
+
+vi.mock(import("node:fs/promises"), async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, open: vi.fn(actual.open) };
+});
 
 const originalCacheDir = paths.az2awsCache;
 const originalConfigPath = paths.config;
@@ -91,6 +97,8 @@ describe("credentialCache", () => {
   });
 
   afterEach(async () => {
+    vi.mocked(open).mockReset();
+    vi.restoreAllMocks();
     paths.az2awsCache = originalCacheDir;
     paths.config = originalConfigPath;
     paths.awsDir = originalAwsDir;
@@ -426,6 +434,64 @@ describe("credentialCache", () => {
       ).resolves.toBe(true);
 
       expect((await stat(paths.az2awsCache)).mode & 0o777).toBe(0o700);
+    },
+  );
+
+  function failSync(target: "wx" | "r", code: string) {
+    vi.mocked(open).mockImplementation(async (file, flags, mode) => {
+      const handle = await fs.open(file, flags, mode);
+      if (flags === target) {
+        vi.spyOn(handle, "sync").mockRejectedValueOnce(
+          Object.assign(new Error(code), { code }),
+        );
+      }
+      return handle;
+    });
+  }
+
+  it("keeps the previous entry if the new cache file cannot be synced", async () => {
+    const previous = credentialsExpiringIn(60);
+    await credentialCache.setCachedCredentialsAsync("default", previous);
+    failSync("wx", "EIO");
+
+    await expect(
+      credentialCache.setCachedCredentialsAsync(
+        "default",
+        credentialsExpiringIn(120),
+      ),
+    ).resolves.toBe(false);
+    expect(
+      await credentialCache.getValidCachedCredentialsAsync("default"),
+    ).toEqual(previous);
+    expect(await readdir(paths.az2awsCache)).toEqual([
+      path.basename(findCacheFileAsync("default")),
+    ]);
+  });
+
+  it.skipIf(isWindows)(
+    "reports a directory I/O failure even when the new cache entry is visible",
+    async () => {
+      const credentials = credentialsExpiringIn(60);
+      failSync("r", "EIO");
+      await expect(
+        credentialCache.setCachedCredentialsAsync("default", credentials),
+      ).resolves.toBe(false);
+      expect(
+        await credentialCache.getValidCachedCredentialsAsync("default"),
+      ).toEqual(credentials);
+    },
+  );
+
+  it.skipIf(isWindows)(
+    "allows cache writes when directory sync is unsupported",
+    async () => {
+      failSync("r", "EINVAL");
+      await expect(
+        credentialCache.setCachedCredentialsAsync(
+          "default",
+          credentialsExpiringIn(60),
+        ),
+      ).resolves.toBe(true);
     },
   );
 
