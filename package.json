@@ -92,7 +92,6 @@
     "@vitest/coverage-v8": "^5.0.5",
     "esbuild": "^0.28.1",
     "eslint": "^10.0.3",
-    "eslint-config-prettier": "^10.1.8",
     "postject": "1.0.0-alpha.6",
     "prettier": "^3.8.1",
     "puppeteer-core": "^25.19.0",
