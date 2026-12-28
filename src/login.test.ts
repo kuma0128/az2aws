@@ -40,6 +40,9 @@ vi.mock("./awsConfig", () => ({
 
 vi.mock("./credentialCache", () => ({
   credentialCache: {
+    withRefreshLock: vi.fn((_profile: string, refresh: () => Promise<void>) =>
+      refresh(),
+    ),
     getValidCachedCredentialsAsync: vi.fn(),
     setCachedCredentialsAsync: vi.fn(),
     isCacheFreshAsync: vi.fn(),
@@ -1669,7 +1672,65 @@ describe("login", () => {
       });
     });
 
-    it("should read a cache populated by another process only after taking the browser lock", async () => {
+    it("returns a cache hit before taking either lock for a remembered profile", async () => {
+      vi.mocked(awsConfig.getProfileConfigAsync).mockResolvedValue({
+        ...profile,
+        azure_default_remember_me: true,
+      });
+      vi.mocked(
+        credentialCache.getValidCachedCredentialsAsync,
+      ).mockResolvedValue(credentials);
+      await login.loginAsync(
+        "default",
+        "cli",
+        false,
+        true,
+        false,
+        false,
+        false,
+        false,
+        false,
+        true,
+      );
+      expect(credentialCache.withRefreshLock).not.toHaveBeenCalled();
+      expect(withFileLock).not.toHaveBeenCalled();
+      expect(console.log).toHaveBeenCalledTimes(1);
+      expect(
+        JSON.parse(vi.mocked(console.log).mock.calls[0][0] as string)
+          .AccessKeyId,
+      ).toBe(credentials.aws_access_key_id);
+    });
+
+    it("rechecks a waiting process's cache before waiting on the saved browser", async () => {
+      vi.mocked(awsConfig.getProfileConfigAsync).mockResolvedValue({
+        ...profile,
+        azure_default_remember_me: true,
+      });
+      vi.mocked(credentialCache.getValidCachedCredentialsAsync)
+        .mockResolvedValueOnce(undefined)
+        .mockResolvedValueOnce(credentials);
+      await login.loginAsync(
+        "default",
+        "cli",
+        false,
+        true,
+        false,
+        false,
+        false,
+        false,
+        false,
+        true,
+      );
+      expect(credentialCache.withRefreshLock).toHaveBeenCalledWith(
+        "default",
+        expect.any(Function),
+        expect.any(Number),
+      );
+      expect(withFileLock).not.toHaveBeenCalled();
+      expect(console.log).toHaveBeenCalledTimes(1);
+    });
+
+    it("also rechecks the cache after taking the saved browser lock", async () => {
       vi.mocked(awsConfig.getProfileConfigAsync).mockResolvedValue({
         ...profile,
         azure_default_remember_me: true,
@@ -1682,7 +1743,7 @@ describe("login", () => {
         async (_path, operation) => {
           expect(
             credentialCache.getValidCachedCredentialsAsync,
-          ).not.toHaveBeenCalled();
+          ).toHaveBeenCalledTimes(2);
           vi.mocked(
             credentialCache.getValidCachedCredentialsAsync,
           ).mockResolvedValue(credentials);
@@ -1764,6 +1825,11 @@ describe("login", () => {
       expect(
         credentialCache.getValidCachedCredentialsAsync,
       ).not.toHaveBeenCalled();
+      expect(credentialCache.withRefreshLock).toHaveBeenCalledWith(
+        "default",
+        expect.any(Function),
+        expect.any(Number),
+      );
       expect(performLoginSpy).toHaveBeenCalled();
     });
 

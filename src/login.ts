@@ -52,6 +52,7 @@ const HEIGHT = 550;
 const DELAY_ON_UNRECOGNIZED_PAGE = 1000;
 const GUI_FALLBACK_HINT_DELAY = 15 * 1000;
 const MAX_UNRECOGNIZED_PAGE_DELAY = 30 * 1000;
+const LOGIN_LOCK_TIMEOUT_MS = 10 * 60_000;
 
 // source: https://docs.microsoft.com/en-us/azure/active-directory/hybrid/how-to-connect-sso-quick-start#google-chrome-all-platforms
 const AZURE_AD_SSO = "autologon.microsoftazuread-sso.com";
@@ -547,22 +548,27 @@ export const login = {
       // issued for an earlier tenant, application, role, or user cannot be
       // returned after the effective profile configuration changes.
       const profile = await this._loadProfileAsync(profileName);
+      const serveCached = async (): Promise<boolean> => {
+        if (!credentialProcess || forceRefresh) return false;
+        const credentials =
+          await credentialCache.getValidCachedCredentialsAsync(
+            profileName,
+            profile,
+          );
+        if (!credentials) return false;
+        originalConsoleLog(credentialProcessPayload(credentials));
+        return true;
+      };
+
+      if (await serveCached()) return;
+
       const run = async (browserLockHeld: boolean): Promise<void> => {
+        // A direct sign-in can populate the cache while we wait for Chrome.
+        if (browserLockHeld && (await serveCached())) return;
         const wiredToCredentialProcess = this._isManagedByCredentialProcess(
           profile,
           profileName,
         );
-        if (credentialProcess && !forceRefresh) {
-          const cachedCredentials =
-            await credentialCache.getValidCachedCredentialsAsync(
-              profileName,
-              profile,
-            );
-          if (cachedCredentials) {
-            originalConsoleLog(credentialProcessPayload(cachedCredentials));
-            return;
-          }
-        }
 
         console.log(
           `Using AWS region ${profile.region || "(from AWS SDK defaults)"}`,
@@ -682,14 +688,27 @@ export const login = {
           printCredentialsReadyMessage(profileName, credentials);
         }
       };
-      if (profile.azure_default_remember_me && !incognito) {
-        await withFileLock(
+      const deadline = performance.now() + LOGIN_LOCK_TIMEOUT_MS;
+      const signIn = (): Promise<void> => {
+        if (!profile.azure_default_remember_me || incognito) return run(false);
+        return withFileLock(
           paths.userDataDir || paths.chromium,
           () => run(true),
-          10 * 60_000,
+          Math.max(0, deadline - performance.now()),
+        );
+      };
+      if (credentialProcess) {
+        // Always take the refresh lock before the browser lock. Waiters can
+        // then use the first process's credentials without starting Chrome.
+        await credentialCache.withRefreshLock(
+          profileName,
+          async () => {
+            if (!(await serveCached())) await signIn();
+          },
+          LOGIN_LOCK_TIMEOUT_MS,
         );
       } else {
-        await run(false);
+        await signIn();
       }
     } finally {
       console.log = originalConsoleLog;
@@ -988,7 +1007,7 @@ export const login = {
             allowSensitiveStateOutput,
             { ...context, browserLockHeld: true },
           ),
-        10 * 60_000,
+        LOGIN_LOCK_TIMEOUT_MS,
       );
     }
 

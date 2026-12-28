@@ -105,6 +105,61 @@ describe("credentialCache", () => {
     await rm(tempDir, { recursive: true, force: true });
   });
 
+  it("scopes the refresh lock to one profile and AWS config file", async () => {
+    const { withRefreshLock } = credentialCacheImplementation;
+    const blocked = vi.fn(async () => {});
+    const independent = vi.fn(async () => {});
+    await withRefreshLock(
+      "dev",
+      async () => {
+        await expect(withRefreshLock("dev", blocked, 0)).rejects.toThrow(
+          "Timed out waiting",
+        );
+        await withRefreshLock("Dev", independent, 0);
+        paths.config = path.join(tempDir, "aws-config-b");
+        await withRefreshLock("dev", independent, 0);
+      },
+      0,
+    );
+    expect(blocked).not.toHaveBeenCalled();
+    expect(independent).toHaveBeenCalledTimes(2);
+    expect(await readdir(paths.az2awsCache)).toEqual([]);
+  });
+
+  it("releases the refresh lock without retrying a failed login", async () => {
+    const refresh = vi.fn(async () => {
+      throw new Error("login failed");
+    });
+    await expect(
+      credentialCacheImplementation.withRefreshLock("dev", refresh, 0),
+    ).rejects.toThrow("login failed");
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(await readdir(paths.az2awsCache)).toEqual([]);
+  });
+
+  it("still refreshes once when the cache directory cannot be created", async () => {
+    paths.az2awsCache = path.join(tempDir, "file");
+    await writeFile(paths.az2awsCache, "keep");
+    const refresh = vi.fn(async () => {});
+    await credentialCacheImplementation.withRefreshLock("dev", refresh, 0);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(await fs.readFile(paths.az2awsCache, "utf8")).toBe("keep");
+  });
+
+  it.skipIf(isWindows)(
+    "does not create a lock in a shared cache directory",
+    async () => {
+      await mkdir(paths.az2awsCache, { recursive: true });
+      await chmod(paths.az2awsCache, 0o755);
+      const check = vi.fn(async () => {
+        expect(await readdir(paths.az2awsCache)).toEqual([]);
+      });
+      await credentialCacheImplementation.withRefreshLock("dev", check, 0);
+      expect(check).toHaveBeenCalledOnce();
+      expect((await stat(paths.az2awsCache)).mode & 0o777).toBe(0o755);
+    },
+  );
+
   it("should round-trip credentials that are still valid", async () => {
     const credentials = credentialsExpiringIn(60);
     await expect(
