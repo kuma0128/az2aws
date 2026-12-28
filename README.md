@@ -66,7 +66,6 @@ The standalone binary runs without a separate Node.js installation.
 | [aws-azure-login][upstream] | Azure AD with CLI and GUI modes | Named AWS profiles and batch refresh with `--all-profiles` |
 | [azaws][azaws] | Azure AD in Chrome with `--role` | Chooses a role by name and defaults to the `azaws` profile |
 | [saml2aws][saml2aws] | Multiple SAML providers including Azure AD, ADFS and Okta | Provider accounts in `~/.saml2aws` and optional credential process output |
-| [awzars][awzars] | Entra SAML with browser sign-in | OS keyring storage and `credential_process` |
 
 Comparison based on the linked project documentation, checked December 28, 2026.
 
@@ -190,7 +189,6 @@ Thanks to the original authors and contributors.
 [upstream]: https://github.com/aws-azure-login/aws-azure-login/blob/599527317ad2c8ba2cfca4fa361804928fa4bfaa/README.md
 [azaws]: https://github.com/knqyf263/azaws/blob/4661a3b2c30033eed416a5442316eb2ba4b249a1/README.md
 [saml2aws]: https://github.com/Versent/saml2aws/blob/65195ee65d15f68a7a12da97876f6efbb8618cca/README.md
-[awzars]: https://github.com/moyataka/awzars/blob/6a9512da3c7401461c86ba44e1af4e9dfacf5961/README.md
 [sso]: https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sso.html
 [sso-login]: https://docs.aws.amazon.com/cli/latest/reference/sso/login.html
 [browsers]: https://github.com/kuma0128/az2aws/blob/main/docs/installation.md#browser-requirements
