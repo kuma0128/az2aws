@@ -1181,11 +1181,20 @@ describe("login", () => {
       },
     );
 
-    it("fails with empty stdout when no valid mappings are present", async () => {
+    it("distinguishes missing role mappings from invalid ones", async () => {
+      vi.mocked(login._performLoginAsync).mockResolvedValue(encode([]));
+      await expect(login.listRolesAsync("dev", "cli")).rejects.toThrow(
+        "No roles found in SAML response.",
+      );
+      expect(console.log).not.toHaveBeenCalled();
+      expect(console.warn).not.toHaveBeenCalled();
+    });
+
+    it("reports only the count when all role mappings are invalid", async () => {
       const assertion = encode(["private-content", provider]);
       vi.mocked(login._performLoginAsync).mockResolvedValue(assertion);
       await expect(login.listRolesAsync("dev", "cli")).rejects.toThrow(
-        "No roles found in SAML response.",
+        "No valid AWS roles found. Ignored 2 invalid SAML role mappings.",
       );
       expect(console.log).not.toHaveBeenCalled();
       expect(console.warn).not.toHaveBeenCalled();

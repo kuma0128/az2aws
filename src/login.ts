@@ -392,12 +392,12 @@ function listRoleArns(assertion: string): string[] {
     if (role && isListableRole(role)) roles.add(role.roleArn);
     else ignored++;
   }
-  if (!roles.size) throw new CLIError("No roles found in SAML response.");
   if (ignored) {
-    console.warn(
-      `Ignored ${ignored} invalid SAML role mapping${ignored === 1 ? "" : "s"}.`,
-    );
+    const message = `Ignored ${ignored} invalid SAML role mapping${ignored === 1 ? "" : "s"}.`;
+    if (!roles.size) throw new CLIError(`No valid AWS roles found. ${message}`);
+    console.warn(message);
   }
+  if (!roles.size) throw new CLIError("No roles found in SAML response.");
   return [...roles].sort();
 }
 
