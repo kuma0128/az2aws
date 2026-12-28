@@ -46,6 +46,7 @@ from an empty directory.
 
 ```sh
 curl -fL https://github.com/kuma0128/az2aws/releases/latest/download/az2aws-darwin-arm64.tar.gz | tar -xz
+sudo mkdir -p /usr/local/bin
 sudo mv az2aws /usr/local/bin/
 ```
 

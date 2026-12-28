@@ -62,7 +62,7 @@ The standalone binary runs without a separate Node.js installation.
 
 | Tool | Sign-in workflow | Profile or credential handling |
 | --- | --- | --- |
-| [az2aws](https://github.com/kuma0128/az2aws) | Entra SAML with an installed browser | AWS profiles, automatic refresh or shared credentials |
+| [az2aws](https://github.com/kuma0128/az2aws) | Entra SAML in CLI or GUI mode | Named profiles, `--all-profiles` and optional `credential_process` refresh |
 | [aws-azure-login][upstream] | Azure AD with CLI and GUI modes | Named AWS profiles and batch refresh with `--all-profiles` |
 | [azaws][azaws] | Azure AD in Chrome with `--role` | Chooses a role by name and defaults to the `azaws` profile |
 | [saml2aws][saml2aws] | Multiple SAML providers including Azure AD, ADFS and Okta | Provider accounts in `~/.saml2aws` and optional credential process output |
@@ -92,7 +92,7 @@ If the App ID URI contains backticks, check the
 <a id="npm"></a><a id="linux-notes"></a><a id="windows-notes"></a>
 
 - **Desktop** — [Browser requirements][browsers], [mise][mise], [standalone binaries][binary] and [npm][npm].
-- **Platform notes** — [Linux][linux], [Windows][windows] and [migrating from Snap][snap].
+- **Platform notes** — [Linux][linux], [Windows][windows-notes] and [migrating from Snap][snap].
 
 <a id="docker"></a>
 
@@ -184,8 +184,8 @@ as its identity provider.
 
 ## Acknowledgements
 
-az2aws is a fork of [aws-azure-login][upstream]. Thanks to the original
-authors and contributors.
+az2aws is a fork of [aws-azure-login](https://github.com/aws-azure-login/aws-azure-login).
+Thanks to the original authors and contributors.
 
 [upstream]: https://github.com/aws-azure-login/aws-azure-login/blob/599527317ad2c8ba2cfca4fa361804928fa4bfaa/README.md
 [azaws]: https://github.com/knqyf263/azaws/blob/4661a3b2c30033eed416a5442316eb2ba4b249a1/README.md
@@ -197,6 +197,7 @@ authors and contributors.
 [mise]: https://github.com/kuma0128/az2aws/blob/main/docs/installation.md#install-with-mise
 [npm]: https://github.com/kuma0128/az2aws/blob/main/docs/installation.md#npm
 [windows]: https://github.com/kuma0128/az2aws/blob/main/docs/installation.md#windows-archives
+[windows-notes]: https://github.com/kuma0128/az2aws/blob/main/docs/installation.md#windows-notes
 [linux]: https://github.com/kuma0128/az2aws/blob/main/docs/installation.md#linux-notes
 [binary]: https://github.com/kuma0128/az2aws/blob/main/docs/installation.md#standalone-binary
 [snap]: https://github.com/kuma0128/az2aws/blob/main/docs/installation.md#migrating-from-snap

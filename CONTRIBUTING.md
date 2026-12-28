@@ -332,11 +332,12 @@ description. Keep it within Docker Hub's 100-character limit. The
 [Docker guide](docs/docker.md) doubles as the Docker Hub overview.
 The release workflow pushes image tags. It leaves the overview unchanged.
 
-When publishing, check the README and guides against the release tag, including
-the pinned Docker example. Compare `az2aws --version` with the npm version,
-Docker image tag and GitHub release before updating the listings. npm displays
-the README included in the published package. Use absolute GitHub links from
-the README and Docker overview to the guides.
+When publishing, check the pinned image in `docs/docker.md` and the version
+notes in `docs/installation.md`, `docs/migration.md` and `docs/credentials.md`.
+Compare `az2aws --version` with the npm version, Docker image tag and GitHub
+release before updating the listings. npm displays the README included in
+the published package. Use absolute GitHub links from the README and Docker
+overview to the guides.
 
 ### npm package contents
 
