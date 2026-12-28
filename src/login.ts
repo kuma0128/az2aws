@@ -1,4 +1,5 @@
 import { setTimeout } from "node:timers/promises";
+import { mkdtempSync, rmSync } from "node:fs";
 import crypto from "node:crypto";
 import inquirer, { type DistinctQuestion } from "inquirer";
 import zlib from "zlib";
@@ -53,6 +54,26 @@ const DELAY_ON_UNRECOGNIZED_PAGE = 1000;
 const GUI_FALLBACK_HINT_DELAY = 15 * 1000;
 const MAX_UNRECOGNIZED_PAGE_DELAY = 30 * 1000;
 const LOGIN_LOCK_TIMEOUT_MS = 10 * 60_000;
+
+const temporaryProfiles = new Set<string>();
+const removalOptions = {
+  recursive: true,
+  force: true,
+  maxRetries: 5,
+  retryDelay: 100,
+};
+
+export function removeTemporaryBrowserProfilesSync(): void {
+  for (const directory of temporaryProfiles) {
+    try {
+      rmSync(directory, removalOptions);
+    } catch (error) {
+      debug(
+        `Failed to remove temporary browser profile: ${formatDebugErrorMessage(error)}`,
+      );
+    }
+  }
+}
 
 // source: https://docs.microsoft.com/en-us/azure/active-directory/hybrid/how-to-connect-sso-quick-start#google-chrome-all-platforms
 const AZURE_AD_SSO = "autologon.microsoftazuread-sso.com";
@@ -1038,6 +1059,14 @@ export const login = {
         if (paths.profileDir) {
           args.push(`--profile-directory=${paths.profileDir}`);
         }
+      } else {
+        // Create and track the directory in one turn so a signal cannot
+        // interrupt us between the filesystem operation and registration.
+        temporaryUserDataDir = mkdtempSync(
+          path.join(os.tmpdir(), "az2aws-chromium-"),
+        );
+        temporaryProfiles.add(temporaryUserDataDir);
+        args.push(`--user-data-dir=${temporaryUserDataDir}`);
       }
 
       if (incognito && rememberMe) {
@@ -1053,17 +1082,12 @@ export const login = {
             paths.profileDir || "Default",
             headless,
           );
-        } else if (headless) {
-          const temporaryDir = await fs.mkdtemp(
-            path.join(os.tmpdir(), "az2aws-chromium-"),
-          );
-          temporaryUserDataDir = temporaryDir;
+        } else if (headless && temporaryUserDataDir) {
           await configureAutomaticCertificateSelectionAsync(
-            temporaryDir,
+            temporaryUserDataDir,
             "Default",
             true,
           );
-          args.push(`--user-data-dir=${temporaryDir}`);
         }
       } catch (error) {
         debug(
@@ -1086,6 +1110,8 @@ export const login = {
       const launchParams: {
         headless: boolean;
         pipe: boolean;
+        handleSIGINT: boolean;
+        handleSIGTERM: boolean;
         args: string[];
         ignoreDefaultArgs: string[];
         executablePath: string;
@@ -1093,6 +1119,8 @@ export const login = {
         headless,
         // Keep browser control on inherited pipes, without a localhost CDP port.
         pipe: true,
+        handleSIGINT: false,
+        handleSIGTERM: false,
         args,
         ignoreDefaultArgs,
         executablePath: await this._resolveBrowserExecutableAsync(),
@@ -1355,16 +1383,13 @@ export const login = {
       } finally {
         if (temporaryUserDataDir) {
           try {
-            await fs.rm(temporaryUserDataDir, {
-              recursive: true,
-              force: true,
-              maxRetries: 5,
-              retryDelay: 100,
-            });
+            await fs.rm(temporaryUserDataDir, removalOptions);
           } catch (error) {
             debug(
               `Failed to remove temporary browser profile: ${formatDebugErrorMessage(error)}`,
             );
+          } finally {
+            temporaryProfiles.delete(temporaryUserDataDir);
           }
         }
       }

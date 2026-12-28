@@ -66,7 +66,7 @@ const {
   const mockPuppeteerLaunch = vi.fn();
   const mockFsMkdir = vi.fn();
   const mockFsRm = vi.fn();
-  const mockFsMkdtemp = vi.fn();
+  const mockFsMkdtemp = vi.fn(() => "/tmp/mock-az2aws-chromium");
   const mockFsReadFile = vi.fn();
   const mockFsWriteFile = vi.fn();
   const mockDetectSystemChrome = vi.fn();
@@ -103,11 +103,15 @@ vi.mock("puppeteer-core", () => ({
   },
 }));
 
+vi.mock(import("node:fs"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  mkdtempSync: mockFsMkdtemp,
+}));
+
 vi.mock("fs/promises", () => ({
   default: {
     rm: mockFsRm,
     mkdir: mockFsMkdir,
-    mkdtemp: mockFsMkdtemp,
     readFile: mockFsReadFile,
     writeFile: mockFsWriteFile,
   },
@@ -3293,7 +3297,7 @@ describe("login", () => {
     });
 
     it("should create a temporary profile with certificate auto-select in headless mode", async () => {
-      mockFsMkdtemp.mockResolvedValueOnce("/tmp/az2aws-chromium-test");
+      mockFsMkdtemp.mockReturnValueOnce("/tmp/az2aws-chromium-test");
       mockFsReadFile.mockRejectedValueOnce(createEnoentError());
 
       try {
@@ -3363,7 +3367,7 @@ describe("login", () => {
       );
     });
 
-    it("should not create a temporary profile in headful mode without rememberMe", async () => {
+    it("owns a temporary GUI profile without enabling certificate auto-selection", async () => {
       try {
         await login._performLoginAsync(
           "https://login.example.com",
@@ -3382,7 +3386,18 @@ describe("login", () => {
         // Expected to throw
       }
 
-      expect(mockFsMkdtemp).not.toHaveBeenCalled();
+      expect(mockFsMkdtemp).toHaveBeenCalledOnce();
+      expect(capturedLaunchArgs).toMatchObject({
+        args: expect.arrayContaining([
+          "--user-data-dir=/tmp/mock-az2aws-chromium",
+        ]),
+        handleSIGINT: false,
+        handleSIGTERM: false,
+      });
+      expect(mockFsRm).toHaveBeenCalledExactlyOnceWith(
+        "/tmp/mock-az2aws-chromium",
+        expect.objectContaining({ recursive: true, force: true }),
+      );
       expect(mockFsWriteFile).not.toHaveBeenCalled();
     });
 
@@ -3412,7 +3427,10 @@ describe("login", () => {
         // Expected to throw
       }
 
-      expect(mockFsMkdir).not.toHaveBeenCalled();
+      expect(mockFsMkdir).not.toHaveBeenCalledWith(
+        "/user/data",
+        expect.anything(),
+      );
       expect(capturedLaunchArgs).toEqual(
         expect.objectContaining({
           args: expect.not.arrayContaining([
@@ -4155,7 +4173,10 @@ describe("login", () => {
         .catch((e: unknown) => e);
 
       expect(error).toBe(targetCloseError);
-      expect(mockFsRm).not.toHaveBeenCalled();
+      expect(mockFsRm).toHaveBeenCalledExactlyOnceWith(
+        "/tmp/mock-az2aws-chromium",
+        expect.anything(),
+      );
       expect(mockPuppeteerLaunch).toHaveBeenCalledTimes(1);
     });
 
