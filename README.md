@@ -155,6 +155,10 @@ tar -xf .\az2aws-windows-x64.zip
 .\az2aws.exe --version
 ```
 
+Before running `--configure`, move `az2aws.exe` to a permanent directory
+on your user `PATH`. Run `az2aws --version` from another directory to verify
+the installation. Automatic refresh saves the executable's absolute path.
+
 ### npm
 
 Install [Node.js](https://nodejs.org/) 24.22.1 or later within 24.x, or
@@ -328,8 +332,9 @@ or upgrade changes that path, update the executable path in the profile's
 `credential_process` entry in `~/.aws/config`. Keep the arguments intact.
 Reconfiguring the same profile can preserve the old command.
 
-**Credential caching.** az2aws caches issued credentials in
-`~/.aws/az2aws/cache/` (mode `0600` on POSIX systems).
+**Credential caching.** az2aws stores issued credentials in
+`~/.aws/az2aws/cache/`. On POSIX systems, the default directory uses mode
+`0700` and each cache file uses mode `0600`.
 
 Filenames combine the profile name and active AWS config path into a
 fixed-length hash, and each entry is also bound to the effective profile
@@ -373,12 +378,12 @@ profile without running `--configure`. Login accepts `azure_app_id` and
 `azure_default_duration_hours`. Nonempty canonical settings take precedence.
 
 **v2.2.4** — If azaws wrapped the App ID URI in backticks, copy the profile
-under an unused name. In the copy, remove the backticks and escape `#` as
-`\#` and `;` as `\;`. Replace the example tenant, URI, duration and region
-with your own values.
+under an unused name such as `azaws-prod-copy`. Remove the backticks in
+the copy and escape `#` as `\#` and `;` as `\;`. Replace the example tenant,
+URI, duration and region with your own values.
 
 ```ini
-[profile azaws-prod]
+[profile azaws-prod-copy]
 azure_tenant_id = 00000000-0000-0000-0000-000000000000
 azure_app_id = https://signin.aws.amazon.com/saml\#example-prod
 azure_duration_hours = 12
@@ -386,7 +391,7 @@ region = ap-northeast-1
 ```
 
 ```sh
-az2aws --profile azaws-prod
+az2aws --profile azaws-prod-copy
 ```
 
 **Builds from `main` after v2.2.4** also accept the backticks written by
