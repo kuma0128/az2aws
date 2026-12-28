@@ -20,6 +20,7 @@ import {
 import { awsConfig, ProfileConfig, ProfileCredentials } from "./awsConfig";
 import { credentialCache } from "./credentialCache";
 import { isAz2awsCredentialProcess } from "./credentialProcess";
+import { normalizeProfileAliases } from "./profileAliases";
 import { paths } from "./paths";
 import { withFileLock } from "./fileLock";
 import { saveErrorScreenshotAsync } from "./errorScreenshot";
@@ -793,69 +794,9 @@ export const login = {
     return `${match[1]}${REDACTED}:${match[2]}${REDACTED}`;
   },
 
-  _getProfileStringValue(profile: ProfileConfig, key: string): string {
-    const value = profile[key];
-    if (typeof value !== "string") {
-      return "";
-    }
-
-    const trimmedValue = value.trim();
-    if (trimmedValue.length < 2) {
-      return trimmedValue;
-    }
-
-    const firstChar = trimmedValue[0];
-    const lastChar = trimmedValue[trimmedValue.length - 1];
-    const quotePairs: Record<string, string> = {
-      '"': '"',
-      "'": "'",
-      "`": "`",
-    };
-
-    const unquotedValue =
-      quotePairs[firstChar] === lastChar
-        ? trimmedValue.slice(1, -1).trim()
-        : trimmedValue;
-
-    return unquotedValue.replace(/\\#/g, "#");
-  },
-
-  _normalizeProfileAliases(profile: ProfileConfig): ProfileConfig {
-    const normalizedProfile = { ...profile };
-    const appIdUri = this._getProfileStringValue(
-      normalizedProfile,
-      "azure_app_id_uri",
-    );
-    const appId = this._getProfileStringValue(
-      normalizedProfile,
-      "azure_app_id",
-    );
-    if (appIdUri) {
-      normalizedProfile.azure_app_id_uri = appIdUri;
-    } else if (appId) {
-      normalizedProfile.azure_app_id_uri = appId;
-    }
-
-    const defaultDurationHours = this._getProfileStringValue(
-      normalizedProfile,
-      "azure_default_duration_hours",
-    );
-    const durationHours = this._getProfileStringValue(
-      normalizedProfile,
-      "azure_duration_hours",
-    );
-    if (defaultDurationHours) {
-      normalizedProfile.azure_default_duration_hours = defaultDurationHours;
-    } else if (durationHours) {
-      normalizedProfile.azure_default_duration_hours = durationHours;
-    }
-
-    return normalizedProfile;
-  },
-
   _applyProfileEnvironment(profile: ProfileConfig): ProfileConfig {
-    const effectiveProfile = this._normalizeProfileAliases(profile);
-    const env = this._normalizeProfileAliases(
+    const effectiveProfile = normalizeProfileAliases(profile);
+    const env = normalizeProfileAliases(
       this._loadProfileFromEnv() as ProfileConfig,
     );
     for (const prop in env) {
@@ -863,7 +804,7 @@ export const login = {
         effectiveProfile[prop] = env[prop];
       }
     }
-    return this._normalizeProfileAliases(effectiveProfile);
+    return normalizeProfileAliases(effectiveProfile);
   },
 
   /**

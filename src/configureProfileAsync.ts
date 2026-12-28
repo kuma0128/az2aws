@@ -2,6 +2,7 @@ import inquirer from "inquirer";
 import { isSea } from "node:sea";
 import { CLIError } from "./CLIError";
 import { awsConfig } from "./awsConfig";
+import { normalizeProfileAliases } from "./profileAliases";
 import {
   buildCredentialProcessCommand,
   buildLoginCommand,
@@ -19,7 +20,8 @@ export async function configureProfileAsync(
 ): Promise<void> {
   console.log(`Configuring profile '${profileName}'`);
 
-  const profile = await awsConfig.getProfileConfigAsync(profileName);
+  const saved = await awsConfig.getProfileConfigAsync(profileName);
+  const profile = saved && normalizeProfileAliases(saved);
 
   // Default to wiring credential_process unless the profile already delegates
   // to another tool, which az2aws must not overwrite.
@@ -51,7 +53,7 @@ export async function configureProfileAsync(
       name: "appIdUri",
       message: "Azure App ID URI:",
       validate: (input: string): boolean => input.trim().length > 0,
-      default: profile && (profile.azure_app_id_uri || profile.azure_app_id),
+      default: profile?.azure_app_id_uri,
     },
     {
       type: "input" as const,
