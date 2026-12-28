@@ -1,7 +1,6 @@
 import type { ProfileConfig } from "./awsConfig";
 
-function getProfileStringValue(profile: ProfileConfig, key: string): string {
-  const value = profile[key];
+function profileText(value: unknown): string {
   if (typeof value !== "string") {
     return "";
   }
@@ -27,17 +26,21 @@ function getProfileStringValue(profile: ProfileConfig, key: string): string {
   return unquotedValue.replace(/\\#/g, "#");
 }
 
+function durationText(value: unknown): string {
+  // The INI parser can return a number for a single-quoted value such as '8'.
+  return typeof value === "number" ? String(value) : profileText(value);
+}
+
 // Configuration and login must resolve saved aliases in the same order.
 export function normalizeProfileAliases(profile: ProfileConfig): ProfileConfig {
   const normalized = { ...profile };
   const appId =
-    getProfileStringValue(profile, "azure_app_id_uri") ||
-    getProfileStringValue(profile, "azure_app_id");
+    profileText(profile.azure_app_id_uri) || profileText(profile.azure_app_id);
   if (appId) normalized.azure_app_id_uri = appId;
 
   const hours =
-    getProfileStringValue(profile, "azure_default_duration_hours") ||
-    getProfileStringValue(profile, "azure_duration_hours");
+    durationText(profile.azure_default_duration_hours) ||
+    durationText(profile.azure_duration_hours);
   if (hours) normalized.azure_default_duration_hours = hours;
 
   return normalized;

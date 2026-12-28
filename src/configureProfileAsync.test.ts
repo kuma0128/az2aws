@@ -16,7 +16,8 @@ vi.mock("./awsConfig", () => ({
 }));
 
 import inquirer from "inquirer";
-import { awsConfig } from "./awsConfig";
+import { awsConfig, type ProfileConfig } from "./awsConfig";
+import { parseAwsIni } from "./awsIni";
 import { buildCredentialProcessCommand } from "./credentialProcess";
 
 describe("configureProfileAsync", () => {
@@ -455,6 +456,8 @@ describe("configureProfileAsync", () => {
     it.each([
       { canonical: "8", alias: undefined, expected: 8 },
       { canonical: "8", alias: "12", expected: 8 },
+      { canonical: "'8'", alias: "12", expected: 8 },
+      { canonical: undefined, alias: "'12'", expected: 12 },
       { canonical: undefined, alias: "12", expected: 12 },
       { canonical: "", alias: "12", expected: 12 },
       { canonical: "  ", alias: "`6`", expected: 6 },
@@ -463,21 +466,26 @@ describe("configureProfileAsync", () => {
     ])(
       "offers $expected hours for duration '$canonical' and azaws alias '$alias'",
       async ({ canonical, alias, expected }) => {
-        vi.mocked(awsConfig.getProfileConfigAsync, {
-          partial: true,
-        }).mockResolvedValue({
-          ...(canonical === undefined
-            ? {}
-            : { azure_default_duration_hours: canonical }),
-          azure_duration_hours: alias,
-        });
+        const config = parseAwsIni(
+          [
+            "[profile dev]",
+            ...(canonical === undefined
+              ? []
+              : [`azure_default_duration_hours = ${canonical}`]),
+            ...(alias === undefined ? [] : [`azure_duration_hours = ${alias}`]),
+          ].join("\n"),
+          "config",
+        );
+        vi.mocked(awsConfig.getProfileConfigAsync).mockResolvedValue(
+          config["profile dev"] as ProfileConfig,
+        );
         vi.mocked(inquirer.prompt).mockResolvedValue({
           defaultDurationHours: String(expected),
         });
 
         await configureProfileAsync("dev");
 
-        expect(inquirer.prompt).toHaveBeenCalledWith(
+        expect(inquirer.prompt).toHaveBeenLastCalledWith(
           expect.arrayContaining([
             expect.objectContaining({
               name: "defaultDurationHours",
