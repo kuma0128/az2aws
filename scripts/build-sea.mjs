@@ -323,7 +323,10 @@ if (hasFlag("--archive")) {
     const files = [binaryName, "LICENSE", "THIRD_PARTY_NOTICES.txt"];
     const options = { cwd: stageDir, stdio: "inherit" };
     if (process.platform === "win32") {
-      const tar = path.join(process.env.SystemRoot, "System32", "tar.exe");
+      const root = process.env.SystemRoot || process.env.windir;
+      if (!root)
+        throw new Error("Cannot locate Windows tar.exe without SystemRoot");
+      const tar = path.join(root, "System32", "tar.exe");
       const relativePath = path.relative(stageDir, assetPath);
       execFileSync(
         tar,
@@ -331,7 +334,7 @@ if (hasFlag("--archive")) {
         options,
       );
     } else {
-      execFileSync("zip", ["-q", assetPath, ...files], options);
+      execFileSync("zip", ["-qX", assetPath, ...files], options);
     }
   } else {
     execFileSync(
