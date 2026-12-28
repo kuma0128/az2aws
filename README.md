@@ -186,10 +186,14 @@ Run `az2aws --version` to check that the launcher is on `PATH`.
 
 ### Docker
 
-The v2.2.4 image runs Chromium headlessly on Linux/amd64. On a POSIX host,
-mount the same AWS directory for configuration and login. Use a new profile
-and answer `false` to the `credential_process` question so the host CLI can
-read the temporary credentials directly.
+The v2.2.4 image runs Chromium headlessly on Linux/amd64. These examples use
+Docker on macOS with amd64 support. Mount the same AWS directory for both
+commands. Use a new profile and answer `false` to the `credential_process`
+question so the host CLI can read the temporary credentials directly.
+
+On Linux, Docker running as root can create files owned by root with mode
+`0600` in your AWS directory. Use npm or a standalone binary on the host
+to keep those files accessible to your user.
 
 ```sh
 mkdir -p "$HOME/.aws"
@@ -311,9 +315,10 @@ credential_process = az2aws --profile=dev --credential-process
 ```
 
 npm launchers must be on `PATH` (`az2aws.cmd` on Windows). Standalone
-installations save the executable's absolute path on all platforms. Check
-that path after moving or upgrading a binary. Reconfiguring the same profile
-can preserve an existing command.
+installations save the executable's absolute path on all platforms. If a move
+or upgrade changes that path, update the executable path in the profile's
+`credential_process` entry in `~/.aws/config`. Keep the arguments intact.
+Reconfiguring the same profile can preserve the old command.
 
 **Credential caching.** az2aws caches issued credentials in
 `~/.aws/az2aws/cache/` (mode `0600` on POSIX systems).
@@ -377,9 +382,10 @@ az2aws --profile azaws-prod
 **Builds from `main` after v2.2.4** also accept the backticks written by
 azaws. See the [azaws migration guide](https://github.com/kuma0128/az2aws/discussions/349).
 
-Check the session duration if you run `--configure`. On v2.2.4, enter it
-explicitly when only `azure_duration_hours` is set. For automatic refresh
-with multiple roles, also set `azure_default_role_arn` to the full IAM role ARN.
+If you run `--configure`, check the proposed session duration before accepting
+it. If the wizard offers one hour instead of your `azure_duration_hours`
+value, enter the intended duration. For automatic refresh with multiple
+roles, also set `azure_default_role_arn` to the full IAM role ARN.
 
 #### Environment Variables
 
@@ -427,9 +433,12 @@ are ignored with `--incognito` or when **Stay logged in** is off.
 [Chrome 136 and later](https://developer.chrome.com/blog/remote-debugging-port)
 require a non-default data directory for browser automation over a debugging
 pipe. Leave the managed directory in place or use a separate one.
+For automatic refresh, set the same browser variables in the environment
+that runs the AWS CLI or SDK so it can reuse the browser session.
 
 ```sh
-BROWSER_USER_DATA_DIR="$HOME/.aws/az2aws/browser-dev" az2aws --profile dev --mode gui
+export BROWSER_USER_DATA_DIR="$HOME/.aws/az2aws/browser-dev"
+az2aws --profile dev --mode gui
 ```
 
 ### Logging In
@@ -462,6 +471,8 @@ in response to authentication challenges from the configured proxy.
 
 The browser accepts unauthenticated SOCKS4 and SOCKS5 URLs, but the STS
 client uses HTTP CONNECT. Use an HTTP or HTTPS proxy for the full login.
+
+<a id="troubleshooting-1"></a>
 
 ## Troubleshooting
 
