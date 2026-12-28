@@ -188,8 +188,12 @@ Run `az2aws --version` to check that the launcher is on `PATH`.
 
 The v2.2.4 image runs Chromium headlessly on Linux/amd64. These examples use
 Docker on macOS with amd64 support. Mount the same AWS directory for both
-commands. Use a new profile and answer `false` to the `credential_process`
-question so the host CLI can read the temporary credentials directly.
+commands. Choose a new AWS profile and answer `false` to both prompts below.
+
+- **Stay logged in** — Sign in each time so the container uses a temporary
+  browser profile and leaves the host's browser session alone.
+- **Let AWS CLI refresh credentials automatically** — Write temporary
+  credentials to the mounted directory so the host CLI can use them directly.
 
 On Linux, Docker running as root can create files owned by root with mode
 `0600` in your AWS directory. Use npm or a standalone binary on the host
