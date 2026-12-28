@@ -51,9 +51,9 @@ can use it with `--no-prompt` or `--credential-process`.
 | `AWS_SHARED_CREDENTIALS_FILE` | `~/.aws/credentials` |
 | `AZ2AWS_CACHE_DIR` | `~/.aws/az2aws/cache/` |
 
-Use absolute paths for overrides. az2aws treats a literal `~/` in an
-environment variable as a relative path. For `AZ2AWS_CACHE_DIR`, let az2aws
-create a dedicated directory. On macOS and Linux, it refuses to cache
+These three paths can start with `~/` (or `~\` on Windows) to refer to your
+home directory. For `AZ2AWS_CACHE_DIR`, let az2aws create a dedicated
+directory. On macOS and Linux, it refuses to cache
 credentials in an existing custom directory that grants group or other
 access. Use mode `0700` for a private directory.
 

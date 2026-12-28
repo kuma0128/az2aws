@@ -68,6 +68,28 @@ describe("paths", () => {
     expect(paths.az2awsCache).toBe("/custom/path/az2aws-cache");
   });
 
+  it("expands a leading ~/ in AWS file and credential cache overrides", async () => {
+    process.env.AWS_CONFIG_FILE = "~/test aws/config";
+    process.env.AWS_SHARED_CREDENTIALS_FILE = "~/.aws/credentials";
+    process.env.AZ2AWS_CACHE_DIR = "~/private/cache";
+    const { paths } = await import("./paths");
+    expect(paths.config).toBe(path.join(os.homedir(), "test aws", "config"));
+    expect(paths.credentials).toBe(
+      path.join(os.homedir(), ".aws", "credentials"),
+    );
+    expect(paths.az2awsCache).toBe(path.join(os.homedir(), "private", "cache"));
+  });
+
+  it("leaves other users, embedded tildes and ordinary relative paths alone", async () => {
+    process.env.AWS_CONFIG_FILE = "~other/config";
+    process.env.AWS_SHARED_CREDENTIALS_FILE = "dir/~/credentials";
+    process.env.AZ2AWS_CACHE_DIR = "private/cache";
+    const { paths } = await import("./paths");
+    expect(paths.config).toBe("~other/config");
+    expect(paths.credentials).toBe("dir/~/credentials");
+    expect(paths.az2awsCache).toBe("private/cache");
+  });
+
   it("should have chromium path set under awsDir", async () => {
     const { paths } = await import("./paths");
     const expectedChromiumPath = path.join(os.homedir(), ".aws", "chromium");
@@ -130,5 +152,14 @@ describe("paths", () => {
       "C:\\Users\\alice\\AppData\\Local\\Google\\Chrome\\User Data",
     );
     expect(paths.profileDir).toBe("Profile 2");
+
+    vi.resetModules();
+    process.env.AWS_CONFIG_FILE = "~\\.aws\\config";
+    process.env.AWS_SHARED_CREDENTIALS_FILE = "~/.aws/credentials";
+    process.env.AZ2AWS_CACHE_DIR = "~\\cache";
+    const expanded = (await import("./paths")).paths;
+    expect(expanded.config).toBe("C:\\Users\\alice\\.aws\\config");
+    expect(expanded.credentials).toBe("C:\\Users\\alice\\.aws\\credentials");
+    expect(expanded.az2awsCache).toBe("C:\\Users\\alice\\cache");
   });
 });

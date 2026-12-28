@@ -70,6 +70,14 @@ const XML_ENTITIES: Record<string, string> = {
   apos: "'",
 };
 
+const XML_ESCAPES = new Map(
+  Object.entries(XML_ENTITIES).map(([name, char]) => [char, `&${name};`]),
+);
+
+function escapeXml(value: string): string {
+  return value.replace(/[&<>"']/g, (char) => XML_ESCAPES.get(char)!);
+}
+
 function isValidXmlCodePoint(code: number): boolean {
   return (
     code === 0x9 ||
@@ -890,8 +898,8 @@ export const login = {
     const id = crypto.randomUUID();
 
     const samlRequest = `
-        <samlp:AuthnRequest xmlns="urn:oasis:names:tc:SAML:2.0:metadata" ID="id${id}" Version="2.0" IssueInstant="${new Date().toISOString()}" IsPassive="false" AssertionConsumerServiceURL="${assertionConsumerServiceURL}" xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol">
-            <Issuer xmlns="urn:oasis:names:tc:SAML:2.0:assertion">${appIdUri}</Issuer>
+        <samlp:AuthnRequest xmlns="urn:oasis:names:tc:SAML:2.0:metadata" ID="id${id}" Version="2.0" IssueInstant="${new Date().toISOString()}" IsPassive="false" AssertionConsumerServiceURL="${escapeXml(assertionConsumerServiceURL)}" xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol">
+            <Issuer xmlns="urn:oasis:names:tc:SAML:2.0:assertion">${escapeXml(appIdUri)}</Issuer>
             <samlp:NameIDPolicy Format="urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress"></samlp:NameIDPolicy>
         </samlp:AuthnRequest>
         `;

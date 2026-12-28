@@ -532,6 +532,23 @@ describe("login", () => {
       expect(samlRequest).toContain("Issuer");
     });
 
+    it("escapes the issuer text and endpoint attribute in the actual request", async () => {
+      const url = await login._createLoginUrlAsync(
+        "https://example.com/?a=1&b=<a>\"'&amp;#team",
+        "tenant",
+        'https://example.com/saml?q="test"&lang=en',
+      );
+      const encoded = new URL(url).searchParams.get("SAMLRequest")!;
+      const { inflateRawSync } = await import("node:zlib");
+      const xml = inflateRawSync(Buffer.from(encoded, "base64")).toString();
+      expect(xml).toContain(
+        ">https://example.com/?a=1&amp;b=&lt;a&gt;&quot;&apos;&amp;amp;#team</Issuer>",
+      );
+      expect(xml).toContain(
+        'AssertionConsumerServiceURL="https://example.com/saml?q=&quot;test&quot;&amp;lang=en"',
+      );
+    });
+
     it("should work with GovCloud SAML endpoint", async () => {
       const appIdUri = "https://gov-app.example.com";
       const tenantId = "gov-tenant";
