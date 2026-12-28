@@ -3,6 +3,8 @@
   "release-type": "node",
   "include-component-in-tag": false,
   "packages": {
-    ".": {}
+    ".": {
+      "extra-files": ["docker-launch.sh"]
+    }
   }
 }
