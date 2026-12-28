@@ -10,7 +10,8 @@ In Command Prompt, run `set DEBUG=az2aws` first.
 
 If you see `requires azure_default_role_arn when multiple roles are available`,
 the sign-in returned more than one role and az2aws needs a default.
-[Look up the full role ARN](credentials.md#multiple-roles) or use a manual
+Run `az2aws --profile dev --list-roles` to [find the full ARN](credentials.md#multiple-roles)
+even if the saved default is outdated, or use a manual
 profile without `--no-prompt` to select the role each time.
 
 ## Why does the AWS CLI fail after an upgrade?

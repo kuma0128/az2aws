@@ -328,6 +328,71 @@ const getProxyUrl = (): string | undefined =>
   process.env.http_proxy ||
   process.env.HTTP_PROXY;
 
+interface BrowserOptions {
+  disableSandbox?: boolean;
+  noPrompt?: boolean;
+  enableChromeSeamlessSso?: boolean;
+  noDisableExtensions?: boolean;
+  disableGpu?: boolean;
+  incognito?: boolean;
+  screenshotOnError?: string;
+}
+
+interface LoginContext {
+  browserLockHeld?: boolean;
+  strictNonInteractive?: boolean;
+  screenshotOnError?: string;
+  prompt?: typeof inquirer.prompt;
+}
+
+function browserMode(mode: string) {
+  if (mode !== "cli" && mode !== "gui" && mode !== "debug") {
+    throw new CLIError("Invalid mode");
+  }
+  return { headless: mode === "cli", cliProxy: mode !== "gui" };
+}
+
+// Only expose valid role mappings on stdout. A role can have a path and
+// commas in its name, and the provider can come first in the attribute.
+const SAML_PROVIDER =
+  /^(arn:aws(?:-[a-z0-9]+)*:iam::\d{12}:)saml-provider\/[\w.-]{1,128}$/;
+const ROLE_RESOURCE = /^role\/(?:[\x21-\x7e]{1,510}\/)?[\w+=,.@-]{1,64}$/;
+
+function roleArnFromMapping(value: string): string | undefined {
+  const pair = value.split(/,\s*(?=arn:)/).map((part) => part.trim());
+  if (pair.length !== 2) return;
+  const first = SAML_PROVIDER.exec(pair[0]);
+  const prefix = (first ?? SAML_PROVIDER.exec(pair[1]))?.[1];
+  const role = first ? pair[1] : pair[0];
+  if (
+    prefix &&
+    role.startsWith(prefix) &&
+    ROLE_RESOURCE.test(role.slice(prefix.length))
+  ) {
+    return role;
+  }
+}
+
+function listRoleArns(assertion: string): string[] {
+  const values = extractRoleAttributeValues(
+    Buffer.from(assertion, "base64").toString("utf8"),
+  );
+  const roles = new Set<string>();
+  let ignored = 0;
+  for (const value of values) {
+    const role = roleArnFromMapping(value);
+    if (role) roles.add(role);
+    else ignored++;
+  }
+  if (!roles.size) throw new CLIError("No roles found in SAML response.");
+  if (ignored) {
+    console.warn(
+      `Ignored ${ignored} invalid SAML role mapping${ignored === 1 ? "" : "s"}.`,
+    );
+  }
+  return [...roles].sort();
+}
+
 interface Role {
   roleArn: string;
   principalArn: string;
@@ -499,6 +564,80 @@ export const login = {
     return new HttpsProxyAgent(proxyUrl, proxyOptions);
   },
 
+  async listRolesAsync(
+    profileName: string,
+    mode: string,
+    options: BrowserOptions = {},
+  ): Promise<string[]> {
+    const originalConsoleLog = console.log;
+    try {
+      // Both progress messages and interactive Entra prompts belong on stderr.
+      console.log = (...args: unknown[]) => console.error(...args);
+      const browser = browserMode(mode);
+      const profile = await this._loadProfileAsync(profileName);
+      const assertion = await this._getSamlResponseAsync(
+        profile,
+        browser,
+        options,
+        {
+          prompt: inquirer.createPromptModule({ output: process.stderr }),
+        },
+      );
+      return listRoleArns(assertion);
+    } finally {
+      console.log = originalConsoleLog;
+    }
+  },
+
+  async _getSamlResponseAsync(
+    profile: ProfileConfig,
+    browser: ReturnType<typeof browserMode>,
+    options: BrowserOptions,
+    context: LoginContext,
+  ): Promise<string> {
+    console.log(
+      `Using AWS region ${profile.region || "(from AWS SDK defaults)"}`,
+    );
+    if (profile.region && profile.region.startsWith("us-gov")) {
+      console.warn(
+        "GovCloud region detected in profile. Note: Other AWS CLI operations " +
+          "will use your AWS CLI default region. If needed, set it to match " +
+          "this GovCloud region (us-gov-west-1 or us-gov-east-1).",
+      );
+    }
+    let assertionConsumerServiceURL = AWS_SAML_ENDPOINT;
+    if (profile.region && profile.region.startsWith("us-gov")) {
+      assertionConsumerServiceURL = AWS_GOV_SAML_ENDPOINT;
+    }
+    if (profile.region && profile.region.startsWith("cn-")) {
+      assertionConsumerServiceURL = AWS_CN_SAML_ENDPOINT;
+    }
+
+    console.log("Using AWS SAML endpoint", assertionConsumerServiceURL);
+
+    const loginUrl = await this._createLoginUrlAsync(
+      profile.azure_app_id_uri,
+      profile.azure_tenant_id,
+      assertionConsumerServiceURL,
+    );
+    return this._performLoginAsync(
+      loginUrl,
+      browser.headless,
+      options.disableSandbox ?? false,
+      browser.cliProxy || !!context.strictNonInteractive,
+      options.noPrompt ?? false,
+      profile.azure_default_username,
+      profile.azure_default_password,
+      options.enableChromeSeamlessSso ?? false,
+      profile.azure_default_remember_me,
+      options.noDisableExtensions ?? false,
+      options.disableGpu ?? false,
+      options.incognito ?? false,
+      shouldAllowSensitiveOutput(),
+      { ...context, screenshotOnError: options.screenshotOnError },
+    );
+  },
+
   async loginAsync(
     profileName: string,
     mode: string,
@@ -521,19 +660,7 @@ export const login = {
         console.log = (...args: unknown[]) => console.error(...args);
       }
 
-      let headless, cliProxy;
-      if (mode === "cli") {
-        headless = true;
-        cliProxy = true;
-      } else if (mode === "gui") {
-        headless = false;
-        cliProxy = false;
-      } else if (mode === "debug") {
-        headless = false;
-        cliProxy = true;
-      } else {
-        throw new CLIError("Invalid mode");
-      }
+      const browser = browserMode(mode);
 
       // Load environment overrides before consulting the cache so credentials
       // issued for an earlier tenant, application, role, or user cannot be
@@ -556,51 +683,19 @@ export const login = {
           }
         }
 
-        console.log(
-          `Using AWS region ${profile.region || "(from AWS SDK defaults)"}`,
-        );
-        if (profile.region && profile.region.startsWith("us-gov")) {
-          console.warn(
-            "GovCloud region detected in profile. Note: Other AWS CLI operations " +
-              "will use your AWS CLI default region. If needed, set it to match " +
-              "this GovCloud region (us-gov-west-1 or us-gov-east-1).",
-          );
-        }
-        let assertionConsumerServiceURL = AWS_SAML_ENDPOINT;
-        if (profile.region && profile.region.startsWith("us-gov")) {
-          assertionConsumerServiceURL = AWS_GOV_SAML_ENDPOINT;
-        }
-        if (profile.region && profile.region.startsWith("cn-")) {
-          assertionConsumerServiceURL = AWS_CN_SAML_ENDPOINT;
-        }
-
-        console.log("Using AWS SAML endpoint", assertionConsumerServiceURL);
-
-        const loginUrl = await this._createLoginUrlAsync(
-          profile.azure_app_id_uri,
-          profile.azure_tenant_id,
-          assertionConsumerServiceURL,
-        );
-        const allowSensitiveOutput = shouldAllowSensitiveOutput();
-        const samlResponse = await this._performLoginAsync(
-          loginUrl,
-          headless,
-          disableSandbox,
-          cliProxy || credentialProcess,
-          effectiveNoPrompt,
-          profile.azure_default_username,
-          profile.azure_default_password,
-          enableChromeSeamlessSso,
-          profile.azure_default_remember_me,
-          noDisableExtensions,
-          disableGpu,
-          incognito,
-          allowSensitiveOutput,
+        const samlResponse = await this._getSamlResponseAsync(
+          profile,
+          browser,
           {
-            browserLockHeld,
-            strictNonInteractive: credentialProcess,
+            disableSandbox,
+            noPrompt: effectiveNoPrompt,
+            enableChromeSeamlessSso,
+            noDisableExtensions,
+            disableGpu,
+            incognito,
             screenshotOnError,
           },
+          { browserLockHeld, strictNonInteractive: credentialProcess },
         );
         const roles = this._parseRolesFromSamlResponse(samlResponse);
         const useConfiguredRole = effectiveNoPrompt || wiredToCredentialProcess;
@@ -949,11 +1044,7 @@ export const login = {
     disableGpu: boolean,
     incognito = false,
     allowSensitiveStateOutput = true,
-    context: {
-      browserLockHeld?: boolean;
-      strictNonInteractive?: boolean;
-      screenshotOnError?: string;
-    } = {},
+    context: LoginContext = {},
   ): Promise<string> {
     debug("Loading login page in Chrome");
 
@@ -1257,6 +1348,7 @@ export const login = {
                   useRememberMe,
                   allowSensitiveStateOutput,
                   context.strictNonInteractive,
+                  context.prompt,
                 ),
               ]);
 

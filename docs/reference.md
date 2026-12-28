@@ -7,6 +7,7 @@ Run `az2aws --help` to see the options in your installed version.
 | Option | Description |
 | --- | --- |
 | `--profile (-p) <name>` | Profile to use. Precedence is `--profile`, `AWS_PROFILE`, then `default` |
+| `--list-roles` | [List role ARNs](credentials.md#multiple-roles) for one profile without requesting AWS credentials |
 | `--all-profiles (-a)` | Refresh [eligible profiles](credentials.md#multiple-profiles) that are due |
 | `--force-refresh (-f)` | Bypass freshness checks for `--all-profiles` or `--credential-process` |
 | `--configure (-c)` | Configure the profile |
@@ -23,6 +24,10 @@ Run `az2aws --help` to see the options in your installed version.
 | `--version (-v)` | Show version number |
 | `--help (-h)` | Show command help |
 
+`--list-roles` accepts browser options such as `--mode gui` and `--incognito`.
+It cannot be combined with `--all-profiles`, `--configure`, `--credential-process`
+or `--force-refresh`.
+
 ## Environment variables
 
 These values override an existing profile at login. The profile section must
@@ -36,7 +41,7 @@ every selected profile.
 Environment aliases override values in the config file, including canonical
 keys. When both names are provided in the environment, the canonical name wins.
 
-When using `--no-prompt` with multiple available roles, you must set
+When requesting credentials with `--no-prompt` and multiple available roles, set
 `AZURE_DEFAULT_ROLE_ARN` (or configure `azure_default_role_arn`) so the CLI can
 select a role without prompting. Whenever a default role ARN is set,
 non-interactive runs require it to match the SAML response even if only one role

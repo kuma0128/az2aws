@@ -23,6 +23,7 @@ vi.mock("./fileLock", () => ({
 vi.mock("inquirer", () => ({
   default: {
     prompt: vi.fn(),
+    createPromptModule: vi.fn(),
   },
 }));
 
@@ -1042,6 +1043,133 @@ describe("login", () => {
         "https://signin.aws.amazon.com/saml#example-prod",
       );
       expect(result.azure_default_duration_hours).toBe("8");
+    });
+  });
+
+  describe("listRolesAsync", () => {
+    const prefix = "arn:aws:iam::123456789012:";
+    const provider = prefix + "saml-provider/Entra";
+    const profile: ProfileConfig = {
+      azure_tenant_id: "tenant",
+      azure_app_id_uri: "app",
+      azure_default_username: "",
+      azure_default_role_arn: "",
+      azure_default_duration_hours: "1",
+      azure_default_remember_me: true,
+      region: "us-east-1",
+    };
+    const encode = (values: string[]) =>
+      Buffer.from(
+        '<Attribute Name="https://aws.amazon.com/SAML/Attributes/Role">' +
+          values
+            .map((pair) => `<AttributeValue>${pair}</AttributeValue>`)
+            .join("") +
+          "</Attribute>",
+      ).toString("base64");
+
+    beforeEach(() => {
+      vi.clearAllMocks();
+      vi.mocked(awsConfig.getProfileConfigAsync).mockResolvedValue(profile);
+      vi.spyOn(console, "log").mockImplementation(() => {});
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      vi.mocked(inquirer.createPromptModule).mockReturnValue(inquirer.prompt);
+      vi.spyOn(login, "_askUserForRoleAndDurationAsync");
+      vi.spyOn(login, "_assumeRoleAsync").mockRejectedValue(
+        new Error("Unexpected STS call"),
+      );
+      vi.spyOn(login, "_performLoginAsync");
+    });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it.each(["", prefix + "role/Removed"])(
+      "lists unique role ARNs without using the configured role (%s) or credentials",
+      async (defaultRole) => {
+        vi.mocked(awsConfig.getProfileConfigAsync).mockResolvedValue({
+          ...profile,
+          azure_default_role_arn: defaultRole,
+          credential_process: "az2aws --profile=dev --credential-process",
+        });
+        const a = prefix + "role/Division/Team/Analyst,Read";
+        const b = prefix + "role/PowerUser";
+        const assertion = encode([
+          `${provider}, ${b}`,
+          `${a},${provider}`,
+          `${provider},${a}`,
+          "broken",
+          `${provider},${provider}`,
+          `${provider},${b}&#10;untrusted`,
+          `${provider},arn:aws:iam::111111111111:role/WrongAccount`,
+        ]);
+        vi.mocked(login._performLoginAsync).mockResolvedValue(assertion);
+
+        await expect(
+          login.listRolesAsync("dev", "cli", { noPrompt: true }),
+        ).resolves.toEqual([a, b]);
+
+        expect(inquirer.createPromptModule).toHaveBeenCalledWith({
+          output: process.stderr,
+        });
+        expect(
+          vi.mocked(login._performLoginAsync).mock.calls[0][13],
+        ).toMatchObject({ prompt: inquirer.prompt });
+        expect(console.log).not.toHaveBeenCalled();
+        expect(console.warn).toHaveBeenCalledExactlyOnceWith(
+          "Ignored 4 invalid SAML role mappings.",
+        );
+        expect(
+          JSON.stringify(vi.mocked(console.error).mock.calls),
+        ).not.toContain(assertion);
+        expect(login._askUserForRoleAndDurationAsync).not.toHaveBeenCalled();
+        expect(login._assumeRoleAsync).not.toHaveBeenCalled();
+        expect(
+          credentialCache.getValidCachedCredentialsAsync,
+        ).not.toHaveBeenCalled();
+        expect(
+          credentialCache.setCachedCredentialsAsync,
+        ).not.toHaveBeenCalled();
+        expect(awsConfig.setProfileCredentialsAsync).not.toHaveBeenCalled();
+        expect(awsConfig.removeProfileCredentialsAsync).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each([
+      ["aws-cn", "cn-north-1"],
+      ["aws-us-gov", "us-gov-west-1"],
+    ])(
+      "preserves the %s partition and browser options",
+      async (partition, region) => {
+        vi.mocked(awsConfig.getProfileConfigAsync).mockResolvedValue({
+          ...profile,
+          region,
+        });
+        const arn = `arn:${partition}:iam::123456789012:`;
+        vi.mocked(login._performLoginAsync).mockResolvedValue(
+          encode([`${arn}role/Reader,${arn}saml-provider/Entra`]),
+        );
+        await expect(
+          login.listRolesAsync("dev", "gui", { incognito: true }),
+        ).resolves.toEqual([arn + "role/Reader"]);
+        const args = vi.mocked(login._performLoginAsync).mock.calls[0];
+        expect(args[1]).toBe(false);
+        expect(args[3]).toBe(false);
+        expect(args[11]).toBe(true);
+      },
+    );
+
+    it("fails with empty stdout when no valid mappings are present", async () => {
+      vi.mocked(login._performLoginAsync).mockResolvedValue(
+        encode(["private-content", provider]),
+      );
+      await expect(login.listRolesAsync("dev", "cli")).rejects.toThrow(
+        "No roles found in SAML response.",
+      );
+      expect(console.log).not.toHaveBeenCalled();
+      expect(console.warn).not.toHaveBeenCalled();
+      expect(login._assumeRoleAsync).not.toHaveBeenCalled();
     });
   });
 

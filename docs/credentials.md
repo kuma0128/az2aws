@@ -7,8 +7,23 @@ tool manages `credential_process`. az2aws leaves another tool's command in place
 ## Multiple roles
 
 If you have multiple roles, automatic refresh requires `azure_default_role_arn`
-even on the first interactive login. To find the ARN, use an unused profile
-name in place of `dev`.
+even on the first interactive login. You can leave it blank during setup,
+then list the roles for that profile.
+
+```sh
+az2aws --profile dev --list-roles
+```
+
+Sign in to Entra, then copy the ARN you want into **Default Role ARN** when
+you rerun `az2aws --configure --profile dev`. Listing roles ignores a missing
+or outdated default. It leaves AWS credentials, the credential cache and
+profile settings unchanged.
+
+Each line of stdout contains one distinct role ARN, including the AWS
+account ID. Prompts and progress go to stderr.
+
+**If `az2aws --help` does not show `--list-roles`**, use a manual profile
+with an unused name in place of `dev`.
 
 1. Run `az2aws --configure --profile dev` and answer `false` to the automatic refresh question.
 2. Run `az2aws --profile dev --mode gui` and note the full ARN in the terminal role picker.

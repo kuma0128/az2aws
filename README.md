@@ -155,8 +155,8 @@ see [automatic refresh and its limitations][automation].
 ### Why does az2aws ask for a default role ARN?
 
 With multiple roles, automatic refresh needs an exact ARN even on the
-first sign-in. [Find the ARN with a manual profile][roles] or keep choosing
-a role interactively.
+first sign-in. Use `az2aws --profile dev --list-roles` if your version
+supports it, or [find the ARN with a manual profile][roles].
 
 ### Where does az2aws store AWS credentials?
 
