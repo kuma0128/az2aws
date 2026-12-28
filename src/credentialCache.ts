@@ -3,6 +3,8 @@ import fs from "fs/promises";
 import path from "path";
 import _debug from "debug";
 import { paths } from "./paths";
+import { CLIError } from "./CLIError";
+import { acquireFileLock } from "./fileLock";
 import {
   atomicWriteTextFile,
   ProfileConfig,
@@ -20,6 +22,33 @@ function isDefaultCacheDirectory(): boolean {
     path.resolve(paths.az2awsCache) ===
     path.resolve(paths.awsDir, "az2aws", "cache")
   );
+}
+
+async function ensureCacheDirectory(): Promise<void> {
+  const createdDirectory = await fs.mkdir(paths.az2awsCache, {
+    recursive: true,
+    mode: cacheDirMode,
+  });
+  if (process.platform !== "win32") {
+    const directoryStat = await fs.lstat(paths.az2awsCache);
+    if (!directoryStat.isDirectory()) {
+      throw new Error("Credential cache path must be a directory");
+    }
+
+    if (isDefaultCacheDirectory() || createdDirectory !== undefined) {
+      // mkdir's mode is ignored for an existing directory. The default
+      // path is dedicated to az2aws, and a newly created custom path is
+      // ours, so both can be hardened safely.
+      await fs.chmod(paths.az2awsCache, cacheDirMode);
+    } else if ((directoryStat.mode & 0o077) !== 0) {
+      // A pre-existing override may be shared with another application.
+      // Do not change it destructively; refuse to place credentials there
+      // until the owner restricts its permissions explicitly.
+      throw new Error(
+        "Existing custom credential cache directory must not grant group or other access",
+      );
+    }
+  }
 }
 
 interface CacheFileContents {
@@ -100,6 +129,41 @@ function isProfileCredentials(value: unknown): value is ProfileCredentials {
  * treated as a miss so the caller falls back to a fresh login.
  */
 export const credentialCache = {
+  /** Serialize cache misses for this config path and profile, even in incognito mode. */
+  async withRefreshLock(
+    profileName: string,
+    refresh: () => Promise<void>,
+    timeoutMs: number,
+  ): Promise<void> {
+    let release: (() => Promise<void>) | undefined;
+    try {
+      await ensureCacheDirectory();
+      const resource = path.join(
+        paths.az2awsCache,
+        `${cacheFileId(profileName)}.refresh`,
+      );
+      ({ release } = await acquireFileLock(resource, timeoutMs, () => {
+        debug("Lost the credential refresh lock");
+      }));
+    } catch (error) {
+      // Waiters must not start a second sign-in on a contention timeout.
+      if (error instanceof CLIError) throw error;
+      // An unwritable cache must not prevent credential_process from serving
+      // fresh credentials. Only lock setup is best-effort, never retry login.
+      debug(
+        "Credential refresh lock unavailable, proceeding without caching guarantees",
+      );
+    }
+
+    try {
+      await refresh();
+    } finally {
+      await release?.().catch(() =>
+        debug("Failed to release the credential refresh lock"),
+      );
+    }
+  },
+
   async getValidCachedCredentialsAsync(
     profileName: string,
     profile: ProfileConfig,
@@ -173,30 +237,7 @@ export const credentialCache = {
   ): Promise<boolean> {
     const filePath = cacheFilePath(profileName);
     try {
-      const createdDirectory = await fs.mkdir(paths.az2awsCache, {
-        recursive: true,
-        mode: cacheDirMode,
-      });
-      if (process.platform !== "win32") {
-        const directoryStat = await fs.lstat(paths.az2awsCache);
-        if (!directoryStat.isDirectory()) {
-          throw new Error("Credential cache path must be a directory");
-        }
-
-        if (isDefaultCacheDirectory() || createdDirectory !== undefined) {
-          // mkdir's mode is ignored for an existing directory. The default
-          // path is dedicated to az2aws, and a newly created custom path is
-          // ours, so both can be hardened safely.
-          await fs.chmod(paths.az2awsCache, cacheDirMode);
-        } else if ((directoryStat.mode & 0o077) !== 0) {
-          // A pre-existing override may be shared with another application.
-          // Do not change it destructively; refuse to place credentials there
-          // until the owner restricts its permissions explicitly.
-          throw new Error(
-            "Existing custom credential cache directory must not grant group or other access",
-          );
-        }
-      }
+      await ensureCacheDirectory();
       const contents: CacheFileContents = {
         version: 3,
         configurationId: profileConfigurationId(profileName, profile),

@@ -1,4 +1,5 @@
 import { setTimeout } from "node:timers/promises";
+import { mkdtempSync, rmSync } from "node:fs";
 import crypto from "node:crypto";
 import inquirer, { type DistinctQuestion } from "inquirer";
 import zlib from "zlib";
@@ -52,6 +53,27 @@ const HEIGHT = 550;
 const DELAY_ON_UNRECOGNIZED_PAGE = 1000;
 const GUI_FALLBACK_HINT_DELAY = 15 * 1000;
 const MAX_UNRECOGNIZED_PAGE_DELAY = 30 * 1000;
+const LOGIN_LOCK_TIMEOUT_MS = 10 * 60_000;
+
+const temporaryProfiles = new Set<string>();
+const removalOptions = {
+  recursive: true,
+  force: true,
+  maxRetries: 5,
+  retryDelay: 100,
+};
+
+export function removeTemporaryBrowserProfilesSync(): void {
+  for (const directory of temporaryProfiles) {
+    try {
+      rmSync(directory, removalOptions);
+    } catch (error) {
+      debug(
+        `Failed to remove temporary browser profile: ${formatDebugErrorMessage(error)}`,
+      );
+    }
+  }
+}
 
 // source: https://docs.microsoft.com/en-us/azure/active-directory/hybrid/how-to-connect-sso-quick-start#google-chrome-all-platforms
 const AZURE_AD_SSO = "autologon.microsoftazuread-sso.com";
@@ -69,6 +91,14 @@ const XML_ENTITIES: Record<string, string> = {
   quot: '"',
   apos: "'",
 };
+
+const XML_ESCAPES = new Map(
+  Object.entries(XML_ENTITIES).map(([name, char]) => [char, `&${name};`]),
+);
+
+function escapeXml(value: string): string {
+  return value.replace(/[&<>"']/g, (char) => XML_ESCAPES.get(char)!);
+}
 
 function isValidXmlCodePoint(code: number): boolean {
   return (
@@ -539,22 +569,27 @@ export const login = {
       // issued for an earlier tenant, application, role, or user cannot be
       // returned after the effective profile configuration changes.
       const profile = await this._loadProfileAsync(profileName);
+      const serveCached = async (): Promise<boolean> => {
+        if (!credentialProcess || forceRefresh) return false;
+        const credentials =
+          await credentialCache.getValidCachedCredentialsAsync(
+            profileName,
+            profile,
+          );
+        if (!credentials) return false;
+        originalConsoleLog(credentialProcessPayload(credentials));
+        return true;
+      };
+
+      if (await serveCached()) return;
+
       const run = async (browserLockHeld: boolean): Promise<void> => {
+        // A direct sign-in can populate the cache while we wait for Chrome.
+        if (browserLockHeld && (await serveCached())) return;
         const wiredToCredentialProcess = this._isManagedByCredentialProcess(
           profile,
           profileName,
         );
-        if (credentialProcess && !forceRefresh) {
-          const cachedCredentials =
-            await credentialCache.getValidCachedCredentialsAsync(
-              profileName,
-              profile,
-            );
-          if (cachedCredentials) {
-            originalConsoleLog(credentialProcessPayload(cachedCredentials));
-            return;
-          }
-        }
 
         console.log(
           `Using AWS region ${profile.region || "(from AWS SDK defaults)"}`,
@@ -674,14 +709,27 @@ export const login = {
           printCredentialsReadyMessage(profileName, credentials);
         }
       };
-      if (profile.azure_default_remember_me && !incognito) {
-        await withFileLock(
+      const deadline = performance.now() + LOGIN_LOCK_TIMEOUT_MS;
+      const signIn = (): Promise<void> => {
+        if (!profile.azure_default_remember_me || incognito) return run(false);
+        return withFileLock(
           paths.userDataDir || paths.chromium,
           () => run(true),
-          10 * 60_000,
+          Math.max(0, deadline - performance.now()),
+        );
+      };
+      if (credentialProcess) {
+        // Always take the refresh lock before the browser lock. Waiters can
+        // then use the first process's credentials without starting Chrome.
+        await credentialCache.withRefreshLock(
+          profileName,
+          async () => {
+            if (!(await serveCached())) await signIn();
+          },
+          LOGIN_LOCK_TIMEOUT_MS,
         );
       } else {
-        await run(false);
+        await signIn();
       }
     } finally {
       console.log = originalConsoleLog;
@@ -890,8 +938,8 @@ export const login = {
     const id = crypto.randomUUID();
 
     const samlRequest = `
-        <samlp:AuthnRequest xmlns="urn:oasis:names:tc:SAML:2.0:metadata" ID="id${id}" Version="2.0" IssueInstant="${new Date().toISOString()}" IsPassive="false" AssertionConsumerServiceURL="${assertionConsumerServiceURL}" xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol">
-            <Issuer xmlns="urn:oasis:names:tc:SAML:2.0:assertion">${appIdUri}</Issuer>
+        <samlp:AuthnRequest xmlns="urn:oasis:names:tc:SAML:2.0:metadata" ID="id${id}" Version="2.0" IssueInstant="${new Date().toISOString()}" IsPassive="false" AssertionConsumerServiceURL="${escapeXml(assertionConsumerServiceURL)}" xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol">
+            <Issuer xmlns="urn:oasis:names:tc:SAML:2.0:assertion">${escapeXml(appIdUri)}</Issuer>
             <samlp:NameIDPolicy Format="urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress"></samlp:NameIDPolicy>
         </samlp:AuthnRequest>
         `;
@@ -980,7 +1028,7 @@ export const login = {
             allowSensitiveStateOutput,
             { ...context, browserLockHeld: true },
           ),
-        10 * 60_000,
+        LOGIN_LOCK_TIMEOUT_MS,
       );
     }
 
@@ -1011,6 +1059,14 @@ export const login = {
         if (paths.profileDir) {
           args.push(`--profile-directory=${paths.profileDir}`);
         }
+      } else {
+        // Create and track the directory in one turn so a signal cannot
+        // interrupt us between the filesystem operation and registration.
+        temporaryUserDataDir = mkdtempSync(
+          path.join(os.tmpdir(), "az2aws-chromium-"),
+        );
+        temporaryProfiles.add(temporaryUserDataDir);
+        args.push(`--user-data-dir=${temporaryUserDataDir}`);
       }
 
       if (incognito && rememberMe) {
@@ -1026,17 +1082,12 @@ export const login = {
             paths.profileDir || "Default",
             headless,
           );
-        } else if (headless) {
-          const temporaryDir = await fs.mkdtemp(
-            path.join(os.tmpdir(), "az2aws-chromium-"),
-          );
-          temporaryUserDataDir = temporaryDir;
+        } else if (headless && temporaryUserDataDir) {
           await configureAutomaticCertificateSelectionAsync(
-            temporaryDir,
+            temporaryUserDataDir,
             "Default",
             true,
           );
-          args.push(`--user-data-dir=${temporaryDir}`);
         }
       } catch (error) {
         debug(
@@ -1059,6 +1110,8 @@ export const login = {
       const launchParams: {
         headless: boolean;
         pipe: boolean;
+        handleSIGINT: boolean;
+        handleSIGTERM: boolean;
         args: string[];
         ignoreDefaultArgs: string[];
         executablePath: string;
@@ -1066,6 +1119,8 @@ export const login = {
         headless,
         // Keep browser control on inherited pipes, without a localhost CDP port.
         pipe: true,
+        handleSIGINT: false,
+        handleSIGTERM: false,
         args,
         ignoreDefaultArgs,
         executablePath: await this._resolveBrowserExecutableAsync(),
@@ -1124,12 +1179,21 @@ export const login = {
 
       // Prevent redirection to AWS
       let samlResponseData;
+      let signInClosed = false;
       let hasDetectedCertificateAuth = false;
       const proxyAuthSessions = new WeakMap<
         HTTPRequest["client"],
         Promise<unknown>
       >();
-      const samlResponsePromise = new Promise((resolve) => {
+      const samlResponsePromise = new Promise<void>((resolve) => {
+        // A closed GUI tab or browser will never post a SAML response. Wake
+        // the waiter so the browser and its temporary profile are released.
+        const onClose = () => {
+          signInClosed = true;
+          resolve();
+        };
+        browser?.once("disconnected", onClose);
+        page.on("close", onClose);
         page.on("request", (req: HTTPRequest) => {
           const reqURL = req.url();
           const redactedURL = redactUrlForLogs(reqURL);
@@ -1210,7 +1274,7 @@ export const login = {
         let passwordSubmittedAt: number | undefined;
         let hasPrintedGuiFallbackHint = false;
         for (;;) {
-          if (samlResponseData) break;
+          if (samlResponseData || signInClosed) break;
 
           if (
             passwordSubmittedAt !== undefined &&
@@ -1306,6 +1370,9 @@ export const login = {
       }
 
       if (!samlResponseData) {
+        if (signInClosed) {
+          throw new CLIError("Browser closed before sign-in completed.");
+        }
         throw new Error("SAML response not found");
       }
 
@@ -1328,16 +1395,13 @@ export const login = {
       } finally {
         if (temporaryUserDataDir) {
           try {
-            await fs.rm(temporaryUserDataDir, {
-              recursive: true,
-              force: true,
-              maxRetries: 5,
-              retryDelay: 100,
-            });
+            await fs.rm(temporaryUserDataDir, removalOptions);
           } catch (error) {
             debug(
               `Failed to remove temporary browser profile: ${formatDebugErrorMessage(error)}`,
             );
+          } finally {
+            temporaryProfiles.delete(temporaryUserDataDir);
           }
         }
       }

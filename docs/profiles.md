@@ -28,6 +28,7 @@ Microsoft Entra admin center.
   Basic SAML Configuration > Identifier (Entity ID)
 
 In an unquoted App ID URI in `~/.aws/config`, write `#` as `\#` and `;` as `\;`.
+Keep `&` as a literal ampersand. az2aws handles XML escaping in the SAML request.
 
     azure_app_id_uri = https://signin.aws.amazon.com/saml\#example-app
 
@@ -85,6 +86,8 @@ In `--credential-process` mode, status goes to stderr so stdout contains
 only the AWS credential JSON.
 
 Use `--incognito` for a fresh browser context. AWS credential caching still applies.
+If you cancel sign-in with Ctrl+C, az2aws closes the browser and removes its
+temporary profile. Saved browser profiles are kept.
 
 ## Browser selection
 
