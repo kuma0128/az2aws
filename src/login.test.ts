@@ -1085,6 +1085,27 @@ describe("login", () => {
       vi.restoreAllMocks();
     });
 
+    it.each([true, false])(
+      "accepts the exact listed ARN at login when the name contains a comma (role first = %s)",
+      async (roleFirst) => {
+        const roleArn = prefix + "role/Project/Analyst,Read";
+        const assertion = encode([
+          roleFirst ? `${roleArn}, ${provider}` : `${provider}, ${roleArn}`,
+        ]);
+        vi.mocked(login._performLoginAsync).mockResolvedValue(assertion);
+        const listed = await login.listRolesAsync("dev", "cli");
+        expect(listed).toEqual([roleArn]);
+        const roles = login._parseRolesFromSamlResponse(assertion);
+        const selected = await login._askUserForRoleAndDurationAsync(
+          roles,
+          true,
+          listed[0],
+          "1",
+        );
+        expect(selected.role).toEqual({ roleArn, principalArn: provider });
+      },
+    );
+
     it.each(["", prefix + "role/Removed"])(
       "lists unique role ARNs without using the configured role (%s) or credentials",
       async (defaultRole) => {
@@ -1161,15 +1182,17 @@ describe("login", () => {
     );
 
     it("fails with empty stdout when no valid mappings are present", async () => {
-      vi.mocked(login._performLoginAsync).mockResolvedValue(
-        encode(["private-content", provider]),
-      );
+      const assertion = encode(["private-content", provider]);
+      vi.mocked(login._performLoginAsync).mockResolvedValue(assertion);
       await expect(login.listRolesAsync("dev", "cli")).rejects.toThrow(
         "No roles found in SAML response.",
       );
       expect(console.log).not.toHaveBeenCalled();
       expect(console.warn).not.toHaveBeenCalled();
       expect(login._assumeRoleAsync).not.toHaveBeenCalled();
+      expect(() => login._parseRolesFromSamlResponse(assertion)).toThrow(
+        "Invalid role mapping in SAML response.",
+      );
     });
   });
 
@@ -4685,6 +4708,36 @@ describe("login", () => {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         (paths as any)[key] = (originalPaths as any)[key];
       });
+    });
+
+    it("routes role discovery prompts to stderr while holding the saved browser lock", async () => {
+      const page = createMockPage();
+      mockPuppeteerLaunch.mockResolvedValue(createMockBrowser(page));
+      page.$.mockImplementation(async (selector: string) =>
+        selector.includes("loginfmt") ? {} : null,
+      );
+      vi.mocked(awsConfig.getProfileConfigAsync).mockResolvedValue({
+        azure_tenant_id: "tenant",
+        azure_app_id_uri: "app",
+        azure_default_username: "",
+        azure_default_role_arn: "",
+        azure_default_duration_hours: "1",
+        azure_default_remember_me: true,
+        region: "us-east-1",
+      });
+      const stop = new Error("Reached the interactive prompt");
+      const prompt = vi.fn().mockRejectedValue(stop);
+      vi.mocked(inquirer.createPromptModule).mockReturnValue(
+        prompt as unknown as typeof inquirer.prompt,
+      );
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      await expect(login.listRolesAsync("dev", "cli")).rejects.toBe(stop);
+      expect(inquirer.createPromptModule).toHaveBeenCalledWith({
+        output: process.stderr,
+      });
+      expect(prompt).toHaveBeenCalledOnce();
+      expect(inquirer.prompt).not.toHaveBeenCalled();
+      expect(withFileLock).toHaveBeenCalledOnce();
     });
 
     it.each([true, false])(

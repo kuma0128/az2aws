@@ -352,25 +352,33 @@ function browserMode(mode: string) {
   return { headless: mode === "cli", cliProxy: mode !== "gui" };
 }
 
-// Only expose valid role mappings on stdout. A role can have a path and
-// commas in its name, and the provider can come first in the attribute.
+interface Role {
+  roleArn: string;
+  principalArn: string;
+}
+
+function parseRoleMapping(value: string): Role | undefined {
+  // A role name can contain commas. Split only before the second ARN.
+  const pair = value.split(/,\s*(?=arn:)/).map((part) => part.trim());
+  if (pair.length !== 2) return;
+  const [roleArn, principalArn] = pair[0].includes(":role/")
+    ? pair
+    : [pair[1], pair[0]];
+  return { roleArn, principalArn };
+}
+
+// Only print roles with a SAML provider in the same partition and account.
 const SAML_PROVIDER =
   /^(arn:aws(?:-[a-z0-9]+)*:iam::\d{12}:)saml-provider\/[\w.-]{1,128}$/;
 const ROLE_RESOURCE = /^role\/(?:[\x21-\x7e]{1,510}\/)?[\w+=,.@-]{1,64}$/;
 
-function roleArnFromMapping(value: string): string | undefined {
-  const pair = value.split(/,\s*(?=arn:)/).map((part) => part.trim());
-  if (pair.length !== 2) return;
-  const first = SAML_PROVIDER.exec(pair[0]);
-  const prefix = (first ?? SAML_PROVIDER.exec(pair[1]))?.[1];
-  const role = first ? pair[1] : pair[0];
-  if (
+function isListableRole({ roleArn, principalArn }: Role): boolean {
+  const prefix = SAML_PROVIDER.exec(principalArn)?.[1];
+  return !!(
     prefix &&
-    role.startsWith(prefix) &&
-    ROLE_RESOURCE.test(role.slice(prefix.length))
-  ) {
-    return role;
-  }
+    roleArn.startsWith(prefix) &&
+    ROLE_RESOURCE.test(roleArn.slice(prefix.length))
+  );
 }
 
 function listRoleArns(assertion: string): string[] {
@@ -380,8 +388,8 @@ function listRoleArns(assertion: string): string[] {
   const roles = new Set<string>();
   let ignored = 0;
   for (const value of values) {
-    const role = roleArnFromMapping(value);
-    if (role) roles.add(role);
+    const role = parseRoleMapping(value);
+    if (role && isListableRole(role)) roles.add(role.roleArn);
     else ignored++;
   }
   if (!roles.size) throw new CLIError("No roles found in SAML response.");
@@ -391,11 +399,6 @@ function listRoleArns(assertion: string): string[] {
     );
   }
   return [...roles].sort();
-}
-
-interface Role {
-  roleArn: string;
-  principalArn: string;
 }
 
 type AwsCredentials = ProfileCredentials;
@@ -1451,16 +1454,10 @@ export const login = {
 
     debug("Looking for role SAML attribute");
     const roleValues = extractRoleAttributeValues(samlText);
-    const roles = roleValues.map((roleAndPrincipal) => {
-      const parts = roleAndPrincipal.split(",");
-
-      // Role / Principal claims may be in either order
-      const [roleIdx, principalIdx] = parts[0].includes(":role/")
-        ? [0, 1]
-        : [1, 0];
-      const roleArn = parts[roleIdx].trim();
-      const principalArn = parts[principalIdx].trim();
-      return { roleArn, principalArn };
+    const roles = roleValues.map((value) => {
+      const role = parseRoleMapping(value);
+      if (!role) throw new CLIError("Invalid role mapping in SAML response.");
+      return role;
     });
     debug(
       "Found roles",
