@@ -325,6 +325,19 @@ upgrade the generator deliberately and verify the resulting lockfile.
 
 This project uses [release-please](https://github.com/googleapis/release-please) for automated releases.
 
+### Release descriptions
+
+Use the `package.json` description for GitHub About and the Docker Hub short
+description. Keep it within Docker Hub's 100-character limit. The
+[Docker guide](docs/docker.md) doubles as the Docker Hub overview.
+The release workflow pushes image tags. It leaves the overview unchanged.
+
+When publishing, check the README and guides against the release tag, including
+the pinned Docker example. Compare `az2aws --version` with the npm version,
+Docker image tag and GitHub release before updating the listings. npm displays
+the README included in the published package. Use absolute GitHub links from
+the README and Docker overview to the guides.
+
 ### npm package contents
 
 The `files` allowlist includes `lib/*.js`, `lib/THIRD_PARTY_NOTICES.txt`, and
