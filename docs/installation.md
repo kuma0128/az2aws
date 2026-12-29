@@ -41,20 +41,43 @@ After upgrading az2aws with mise, check the executable path saved for
 
 Self-contained executables (no Node.js required) are published to
 [GitHub Releases](https://github.com/kuma0128/az2aws/releases/latest) for
-Linux, macOS and Windows. On a Mac with Apple Silicon, run the following
-from an empty directory.
-
-```sh
-curl -fL https://github.com/kuma0128/az2aws/releases/latest/download/az2aws-darwin-arm64.tar.gz | tar -xz
-sudo mkdir -p /usr/local/bin
-sudo mv az2aws /usr/local/bin/
-```
+Linux, macOS and Windows.
 
 Assets follow the pattern `az2aws-{linux,darwin}-{x64,arm64}.tar.gz` and
 `az2aws-windows-x64.zip`, each with a matching `.sha256` checksum file. A
 [supported browser](#browser-requirements) is still required.
 Archives also include `LICENSE` and `THIRD_PARTY_NOTICES.txt` for az2aws, its
 bundled dependencies and Node.js.
+
+On a Mac with Apple Silicon, download the archive into an empty directory.
+
+```sh
+curl -fLO https://github.com/kuma0128/az2aws/releases/latest/download/az2aws-darwin-arm64.tar.gz
+```
+
+### Verify the download (optional)
+
+The release workflow attests the archives and their `.sha256` files.
+Releases through v2.2.5 predate these attestations.
+
+Before extracting the archive, use the
+[GitHub CLI](https://cli.github.com/manual/gh_attestation_verify) to check
+that it came from the az2aws release workflow. Use your platform's filename.
+
+```sh
+gh attestation verify az2aws-darwin-arm64.tar.gz --repo kuma0128/az2aws --signer-workflow kuma0128/az2aws/.github/workflows/release.yml
+```
+
+To check a specific version, add `--source-ref refs/tags/<tag>`. Replace
+`<tag>` with the full release tag, including the leading `v`.
+
+### Install on Apple Silicon
+
+```sh
+tar -xzf az2aws-darwin-arm64.tar.gz
+sudo mkdir -p /usr/local/bin
+sudo mv az2aws /usr/local/bin/
+```
 
 ### Windows archives
 
