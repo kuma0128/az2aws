@@ -22,7 +22,7 @@ importers:
         version: 4.4.3
       https-proxy-agent:
         specifier: ^9.1.1
-        version: 9.1.1
+        version: 9.1.2
       ini:
         specifier: ^7.0.0
         version: 7.0.0
@@ -1047,8 +1047,8 @@ packages:
     resolution: {integrity: sha512-ORUEDMQ9CkwDKKg4hAwMiCQ4famgD9kSsVzpfsDlyviBRWJ1As3M9yaJvpIH702Ru7MJGFnOLeabeHKxwqE/5A==}
     engines: {node: '>=22.18.0'}
 
-  https-proxy-agent@9.1.1:
-    resolution: {integrity: sha512-igOoinoVsf0R90H1SLF8wGERwPU316wY84YtLle2F1qJWt+syUowbhM2mEfuum0mrkKjhmv8Z0Nr9QWtXAyh+Q==}
+  https-proxy-agent@9.1.2:
+    resolution: {integrity: sha512-cYk565KB7W670JX2z21B5gMFQv7I01Rhv5yY6RcZSY6Zbv/D0mLkFKuB2meQw0yDfZdQyQLPZWRhgstUmhICPw==}
     engines: {node: '>= 20'}
 
   ignore@5.3.2:
@@ -2448,7 +2448,7 @@ snapshots:
 
   hookified@3.3.1: {}
 
-  https-proxy-agent@9.1.1:
+  https-proxy-agent@9.1.2:
     dependencies:
       agent-base: 9.0.1
       debug: 4.4.3
