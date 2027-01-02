@@ -1,6 +1,6 @@
 {
   "name": "az2aws",
-  "version": "2.2.5",
+  "version": "2.3.0",
   "description": "Microsoft Entra ID (Azure AD) SSO for the AWS CLI and SDKs with SAML, MFA and named profiles.",
   "main": "lib/index.js",
   "author": {

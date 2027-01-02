@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.3.0](https://github.com/kuma0128/az2aws/compare/v2.2.5...v2.3.0) (2027-01-02)
+
+
+### Features
+
+* attest standalone release archives and checksums ([#360](https://github.com/kuma0128/az2aws/issues/360)) ([afd91a6](https://github.com/kuma0128/az2aws/commit/afd91a6bf784653ba586a74dbb72505ac978cf12))
+* list AWS role ARNs without issuing credentials ([#358](https://github.com/kuma0128/az2aws/issues/358)) ([b490486](https://github.com/kuma0128/az2aws/commit/b4904867999eeb6b8ebef778b40cd0ee2d4accdd))
+
 ## [2.2.5](https://github.com/kuma0128/az2aws/compare/v2.2.4...v2.2.5) (2026-12-28)
 
 
